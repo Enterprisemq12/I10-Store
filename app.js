@@ -93,9 +93,17 @@
     return String(str == null ? '' : str)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
-  function rp(val) {
-    return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
+  function formatRupiah(n) {
+    return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Math.round(Number(n) || 0));
   }
+  function parseRupiah(val) {
+    return Number(String(val || '').replace(/[^\d-]/g, '')) || 0;
+  }
+  function rp(val) {
+    return formatRupiah(val);
+  }
+  global.formatRupiah = formatRupiah;
+  global.parseRupiah = parseRupiah;
   function safeJson(val, fb) {
     if (val == null || val === '') return fb;
     if (typeof val === 'object') return val;
