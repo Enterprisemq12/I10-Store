@@ -1,0 +1,1431 @@
+/**
+ * I10-Store — Web App Konsumen Ekosistem Usaha MQ12
+ * - Zero-GAS Read dari Firebase RTDB `/usaha_mq12/public` & `/usaha_mq12/stock_lock`
+ * - 4 Kategori (Jasa, F&B, Fashion, Produk Digital) dengan aturan ketat 1 CO = 1 Kategori
+ * - Jarak kurir lokal via OSRM API + fallback Haversine x 1.25 dari STORE_ORIGIN_COORDS
+ * - Checkout Idempotent (`createOrderStore`), QRIS Dinamis + Download PNG, Upload Bukti (<150KB)
+ * - Lacak Pesanan 6 Status live + Chat Toko per kategori (`/usaha_mq12/chats/{kategori}/{no_wa}`)
+ */
+(function (global) {
+  'use strict';
+
+  const USAHA_API_URL = 'https://script.google.com/macros/s/AKfycbw5YCQqmrFsBWRXKu77JqeeKj92dtMVY8_HxIajkFoCWfAFyt8ZaYs0_F2t4azc1bcM/exec';
+  const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyDfw52YdBs73tVGZG7H5ii5M48fz6HMFhM',
+    authDomain: 'datebasement.firebaseapp.com',
+    databaseURL: 'https://datebasement-default-rtdb.asia-southeast1.firebasedatabase.app',
+    projectId: 'datebasement',
+    storageBucket: 'datebasement.firebasestorage.app',
+    messagingSenderId: '387412484553',
+    appId: '1:387412484553:web:08a24630e0de9158eac818'
+  };
+
+  const LS = {
+    CART: 'i10_store_cart',
+    ORDERS: 'i10_store_orders',
+    PROFILE: 'i10_store_profile',
+    IDEM: 'i10_store_idem_key',
+    CHAT_CAT: 'i10_store_chat_cat'
+  };
+
+  const CATEGORIES_META = [
+    { key: 'Jasa', label: 'Jasa', icon: 'fa-handshake', unitLabel: 'Slot', aliases: ['jasa', 'service', 'layanan'] },
+    { key: 'F&B', label: 'F&B', icon: 'fa-utensils', unitLabel: 'Porsi', aliases: ['f&b', 'fnb', 'kuliner', 'makanan', 'minuman'] },
+    { key: 'Fashion', label: 'Fashion', icon: 'fa-shirt', unitLabel: 'Pcs', aliases: ['fashion', 'busana', 'pakaian', 'apparel'] },
+    { key: 'Produk Digital', label: 'Produk Digital', icon: 'fa-bolt', unitLabel: 'Item', aliases: ['produk digital', 'digital', 'ppob', 'voucher', 'ebook'] }
+  ];
+
+  const DEFAULT_ORIGIN = { lat: -7.5459, lng: 112.2331, label: 'Toko MQ12 Jombang' };
+  const DEFAULT_KURIR = { dasar_km: 3, tarif_dasar: 5000, per_km_berikutnya: 2000, maks_km: 25 };
+  const DEFAULT_THEME = { primary: '#800000', secondary: '#000080', accent: '#FFD700' };
+
+  const ORDER_STEPS = ['Menunggu Bayar', 'Menunggu Verifikasi', 'Diproses', 'Dikirim/Siap', 'Selesai'];
+
+  const state = {
+    view: 'catalog', // catalog | track | chat
+    activeCategory: 'ALL',
+    searchQuery: '',
+    fbConnected: false,
+    config: {},
+    theme: Object.assign({}, DEFAULT_THEME),
+    visibleCategories: { 'Jasa': true, 'F&B': true, 'Fashion': true, 'Produk Digital': true },
+    tarifKurir: Object.assign({}, DEFAULT_KURIR),
+    originCoords: Object.assign({}, DEFAULT_ORIGIN),
+    products: [],
+    stockLocks: {},
+    selectedVariantByProd: {},
+    cart: [], // [{ product_id, sku_id, nama_produk, nama_varian, kategori, harga_jual, berat_gram, qty, foto_url }]
+    profile: { nama: '', wa: '', email: '', alamat: '', kota: '', lat: '', lng: '' },
+    checkout: {
+      deliveryMethod: 'AMBIL_SENDIRI', // AMBIL_SENDIRI | KURIR_LOKAL | EKSPEDISI | DIGITAL
+      distanceKm: 0,
+      distanceSource: '',
+      localShippingCost: 0,
+      expQuotes: [],
+      selectedQuoteIdx: 0,
+      loadingQuotes: false,
+      submitting: false,
+      catatan: ''
+    },
+    activePaymentOrder: null,
+    myOrders: [],
+    trackedOrderId: '',
+    trackedOrderData: null,
+    trackedOrderLiveRef: null,
+    countdownTimer: null,
+    chatCategory: 'F&B',
+    chatMessages: [],
+    chatRef: null,
+    chatSending: false
+  };
+
+  let db = null;
+
+  /* ==================== UTILITIES ==================== */
+
+  function lsGet(key, fallback) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+  }
+  function lsSet(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function rp(val) {
+    return 'Rp ' + Math.round(Number(val) || 0).toLocaleString('id-ID');
+  }
+  function safeJson(val, fb) {
+    if (val == null || val === '') return fb;
+    if (typeof val === 'object') return val;
+    try { return JSON.parse(String(val)); } catch (e) { return fb; }
+  }
+  function normPhone(p) {
+    let d = String(p || '').replace(/[^\d]/g, '');
+    if (d.startsWith('0')) d = '62' + d.slice(1);
+    return d;
+  }
+  function canonicalCategory(rawCat) {
+    const low = String(rawCat || '').trim().toLowerCase();
+    for (let i = 0; i < CATEGORIES_META.length; i++) {
+      const c = CATEGORIES_META[i];
+      if (c.aliases.some((a) => low === a || low.indexOf(a) !== -1)) return c.key;
+    }
+    return String(rawCat || 'Fashion').trim();
+  }
+  function fbSafeKey(k) {
+    return String(k || 'unknown').trim().replace(/[.#$\[\]\/]/g, '_');
+  }
+
+  let toastTimer = null;
+  function showToast(msg, type) {
+    const el = document.getElementById('store-toast');
+    if (!el) return;
+    const styles = {
+      success: 'bg-emerald-700 text-white border border-emerald-400',
+      error: 'bg-rose-700 text-white border border-rose-400',
+      warning: 'bg-amber-400 text-[#000080] border border-amber-600',
+      info: 'bg-[#000080] text-[#FFD700] border border-[#FFD700]'
+    };
+    el.className = 'fixed top-16 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-xl max-w-[92vw] text-center ' + (styles[type] || styles.info);
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+  }
+
+  async function apiGet(params) {
+    const qs = new URLSearchParams(params).toString();
+    const resp = await fetch(USAHA_API_URL + '?' + qs, { method: 'GET', redirect: 'follow' });
+    const data = await resp.json();
+    if (!data || data.ok === false) throw new Error((data && data.error) || 'Gagal mengambil data.');
+    return data;
+  }
+
+  async function apiPost(payload) {
+    const resp = await fetch(USAHA_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow'
+    });
+    const text = await resp.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { throw new Error('Respons server tidak valid.'); }
+    if (!data || data.ok === false) throw new Error((data && data.error) || 'Permintaan gagal diproses.');
+    return data;
+  }
+
+  /* ==================== CANVAS IMAGE COMPRESSION (< 150 KB, max 900px, JPEG 0.68) ==================== */
+
+  function compressImageFile(file, maxWidth, quality, maxBytes) {
+    const targetW = maxWidth || 900;
+    const startQ = quality || 0.68;
+    const limitBytes = maxBytes || (150 * 1024);
+
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith('image/')) {
+        reject(new Error('File harus berupa gambar (JPG/PNG/WebP).'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Format gambar tidak didukung.'));
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > targetW) {
+            h = Math.round((h * targetW) / w);
+            w = targetW;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+
+          let q = startQ;
+          let dataUrl = canvas.toDataURL('image/jpeg', q);
+          let approxBytes = Math.ceil((dataUrl.length - 23) * 0.75);
+
+          while (approxBytes > limitBytes && q > 0.3) {
+            q = Math.max(0.3, q - 0.1);
+            dataUrl = canvas.toDataURL('image/jpeg', q);
+            approxBytes = Math.ceil((dataUrl.length - 23) * 0.75);
+          }
+
+          resolve({
+            dataUrl: dataUrl,
+            sizeKb: Math.round(approxBytes / 1024),
+            width: w,
+            height: h
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* ==================== DISTANCE CALC: OSRM + HAVERSINE x 1.25 ==================== */
+
+  function haversineRoadKm(lat1, lng1, lat2, lng2) {
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    const straightKm = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.round(straightKm * 1.25 * 100) / 100; // Faktor jalan 1.25x
+  }
+
+  async function computeDistanceKm(destLat, destLng) {
+    const o = state.originCoords || DEFAULT_ORIGIN;
+    const url = `https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${destLng},${destLat}?overview=false`;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const resp = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const json = await resp.json();
+        if (json && json.routes && json.routes[0] && json.routes[0].distance >= 0) {
+          const km = Math.round((json.routes[0].distance / 1000) * 100) / 100;
+          return { km, source: 'OSRM' };
+        }
+      }
+    } catch (e) {}
+    return { km: haversineRoadKm(o.lat, o.lng, destLat, destLng), source: 'Haversine x1.25' };
+  }
+
+  function calculateLocalCourierFee(distanceKm) {
+    const t = state.tarifKurir || DEFAULT_KURIR;
+    const km = Math.max(0, Number(distanceKm) || 0);
+    if (km > t.maks_km) {
+      return { allowed: false, fee: 0, reason: `Jarak (${km} km) melebihi batas kurir lokal (${t.maks_km} km).` };
+    }
+    const extraKm = Math.max(0, Math.ceil(km - t.dasar_km));
+    const fee = t.tarif_dasar + extraKm * t.per_km_berikutnya;
+    return { allowed: true, fee, reason: '' };
+  }
+
+  /* ==================== FIREBASE ZERO-GAS READ ==================== */
+
+  function applyConfigToTheme(cfg) {
+    state.config = cfg || {};
+    const pal = safeJson(cfg.THEME_PALETTE, null);
+    if (pal && typeof pal === 'object') {
+      state.theme = {
+        primary: /^#[0-9a-fA-F]{6}$/.test(pal.primary || '') ? pal.primary : DEFAULT_THEME.primary,
+        secondary: /^#[0-9a-fA-F]{6}$/.test(pal.secondary || '') ? pal.secondary : DEFAULT_THEME.secondary,
+        accent: /^#[0-9a-fA-F]{6}$/.test(pal.accent || '') ? pal.accent : DEFAULT_THEME.accent
+      };
+    }
+    const root = document.documentElement;
+    root.style.setProperty('--i10-primary', state.theme.primary);
+    root.style.setProperty('--i10-secondary', state.theme.secondary);
+    root.style.setProperty('--i10-accent', state.theme.accent);
+
+    // Visible categories
+    const visRaw = cfg.VISIBLE_CATEGORIES || cfg.KATEGORI_AKTIF;
+    if (visRaw) {
+      const parsed = safeJson(visRaw, null);
+      const nextVis = { 'Jasa': true, 'F&B': true, 'Fashion': true, 'Produk Digital': true };
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        CATEGORIES_META.forEach((c) => {
+          if (parsed[c.key] !== undefined) nextVis[c.key] = Boolean(parsed[c.key]);
+        });
+      } else {
+        const list = Array.isArray(parsed)
+          ? parsed.map((x) => String(x).toLowerCase())
+          : String(visRaw).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+        CATEGORIES_META.forEach((c) => {
+          nextVis[c.key] = c.aliases.some((a) => list.includes(a));
+        });
+      }
+      state.visibleCategories = nextVis;
+    }
+
+    // Tarif kurir lokal
+    const kurRaw = safeJson(cfg.TARIF_KURIR_LOKAL, null);
+    if (kurRaw && typeof kurRaw === 'object') {
+      state.tarifKurir = {
+        dasar_km: Number(kurRaw.dasar_km ?? DEFAULT_KURIR.dasar_km),
+        tarif_dasar: Number(kurRaw.tarif_dasar ?? DEFAULT_KURIR.tarif_dasar),
+        per_km_berikutnya: Number(kurRaw.per_km_berikutnya ?? DEFAULT_KURIR.per_km_berikutnya),
+        maks_km: Number(kurRaw.maks_km ?? DEFAULT_KURIR.maks_km)
+      };
+    }
+
+    // Origin coords
+    const origRaw = safeJson(cfg.STORE_ORIGIN_COORDS, null);
+    if (origRaw && origRaw.lat && origRaw.lng) {
+      state.originCoords = { lat: Number(origRaw.lat), lng: Number(origRaw.lng), label: origRaw.label || 'Toko MQ12' };
+    } else if (typeof cfg.STORE_ORIGIN_COORDS === 'string' && cfg.STORE_ORIGIN_COORDS.includes(',')) {
+      const [la, ln] = cfg.STORE_ORIGIN_COORDS.split(',').map(Number);
+      if (!isNaN(la) && !isNaN(ln)) state.originCoords = { lat: la, lng: ln, label: 'Toko MQ12' };
+    }
+
+    // Header UI updates
+    const brandEl = document.getElementById('store-brand-name');
+    if (brandEl && cfg.NAMA_USAHA) brandEl.textContent = cfg.NAMA_USAHA;
+    const statusEl = document.getElementById('store-status-pill');
+    if (statusEl) {
+      const stStr = String(cfg.STATUS_TOKO || 'BUKA').toUpperCase();
+      statusEl.textContent = stStr;
+      statusEl.className = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ' +
+        (stStr === 'BUKA' ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-300/40' : 'bg-rose-500/30 text-rose-100 border border-rose-300/50');
+    }
+    const verEl = document.getElementById('store-config-ver');
+    if (verEl) verEl.textContent = 'v' + (cfg.CONFIG_VERSION || 1);
+    const bannerEl = document.getElementById('store-banner-text');
+    if (bannerEl && cfg.ANNOUNCEMENT_BANNER) bannerEl.textContent = cfg.ANNOUNCEMENT_BANNER;
+    const hoursEl = document.getElementById('store-hours-text');
+    if (hoursEl && cfg.JAM_OPERASIONAL) hoursEl.textContent = cfg.JAM_OPERASIONAL;
+  }
+
+  function getLiveStock(skuId, fallbackStok) {
+    const node = state.stockLocks[fbSafeKey(skuId)] || state.stockLocks[skuId];
+    if (node && node.stok_tersedia !== undefined) return Math.max(0, Number(node.stok_tersedia) || 0);
+    if (node && node.stok_fisik !== undefined) return Math.max(0, (Number(node.stok_fisik) || 0) - (Number(node.stok_terkunci) || 0));
+    return Math.max(0, Number(fallbackStok) || 0);
+  }
+
+  function initFirebase() {
+    if (!global.firebase) return;
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.database();
+
+    db.ref('.info/connected').on('value', (snap) => {
+      state.fbConnected = Boolean(snap.val());
+      const dot = document.getElementById('rtdb-status-dot');
+      if (dot) {
+        dot.innerHTML = state.fbConnected
+          ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>Realtime Live'
+          : '<span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span>Menyambungkan...';
+      }
+    });
+
+    // Zero-GAS Read #1: /usaha_mq12/public
+    db.ref('usaha_mq12/public').on('value', async (snap) => {
+      const val = snap.val();
+      if (val && typeof val === 'object') {
+        if (val.config) applyConfigToTheme(val.config);
+        const prods = Array.isArray(val.products) ? val.products : Object.values(val.products || {});
+        state.products = prods.map((p) => ({
+          ...p,
+          canonical_category: canonicalCategory(p.kategori),
+          variants: Array.isArray(p.variants) ? p.variants : Object.values(p.variants || {})
+        }));
+        renderMain();
+      } else {
+        // Fallback hanya jika node Firebase benar-benar kosong saat pertama kali
+        try {
+          const res = await apiGet({ action: 'getPublicState' });
+          if (res.data) {
+            if (res.data.config) applyConfigToTheme(res.data.config);
+            state.products = (res.data.products || []).map((p) => ({
+              ...p,
+              canonical_category: canonicalCategory(p.kategori)
+            }));
+          }
+        } catch (e) {}
+        renderMain();
+      }
+    });
+
+    // Zero-GAS Read #2: /usaha_mq12/stock_lock
+    db.ref('usaha_mq12/stock_lock').on('value', (snap) => {
+      state.stockLocks = snap.val() || {};
+      if (state.view === 'catalog') renderMain();
+    });
+  }
+
+  /* ==================== CART & 1 CO = 1 KATEGORI ==================== */
+
+  function saveCart() {
+    lsSet(LS.CART, state.cart);
+    updateCartBadges();
+  }
+
+  function updateCartBadges() {
+    const count = state.cart.reduce((a, b) => a + b.qty, 0);
+    const b1 = document.getElementById('header-cart-badge');
+    const b2 = document.getElementById('mobile-cart-badge');
+    if (b1) b1.textContent = count;
+    if (b2) b2.textContent = count;
+  }
+
+  function selectVariant(productId, skuId) {
+    state.selectedVariantByProd[productId] = skuId;
+    renderMain();
+  }
+
+  function addToCart(productId) {
+    const prod = state.products.find((p) => p.product_id === productId);
+    if (!prod) return;
+    const variants = prod.variants || [];
+    const chosenSkuId = state.selectedVariantByProd[productId] || (variants[0] && variants[0].sku_id);
+    const variant = variants.find((v) => v.sku_id === chosenSkuId) || variants[0];
+    if (!variant) {
+      showToast('Produk belum memiliki varian SKU aktif.', 'warning');
+      return;
+    }
+
+    const avail = getLiveStock(variant.sku_id, variant.stok_tersedia);
+    if (avail <= 0) {
+      showToast('Maaf, stok / kuota varian ini sedang habis.', 'error');
+      return;
+    }
+
+    const prodCat = prod.canonical_category || canonicalCategory(prod.kategori);
+    if (state.cart.length > 0 && state.cart[0].kategori !== prodCat) {
+      showToast(`Aturan 1 CO = 1 Kategori! Keranjang saat ini berisi kategori "${state.cart[0].kategori}". Kosongkan keranjang dulu untuk belanja "${prodCat}".`, 'warning');
+      return;
+    }
+
+    const existing = state.cart.find((c) => c.sku_id === variant.sku_id);
+    if (existing) {
+      if (existing.qty + 1 > avail) {
+        showToast(`Maksimal stok tersedia: ${avail}.`, 'warning');
+        return;
+      }
+      existing.qty += 1;
+    } else {
+      state.cart.push({
+        product_id: prod.product_id,
+        sku_id: variant.sku_id,
+        nama_produk: prod.nama_produk,
+        nama_varian: variant.nama_varian || 'Reguler',
+        kategori: prodCat,
+        raw_kategori: prod.kategori,
+        harga_jual: Number(variant.harga_jual) || 0,
+        berat_gram: Number(variant.berat_gram || prod.berat_gram_default) || 200,
+        foto_url: variant.foto_varian_url || prod.foto_url || '',
+        qty: 1
+      });
+      // Reset default delivery method based on category
+      if (prodCat === 'Produk Digital') state.checkout.deliveryMethod = 'DIGITAL';
+      else if (prodCat === 'Fashion') state.checkout.deliveryMethod = 'EKSPEDISI';
+      else state.checkout.deliveryMethod = 'AMBIL_SENDIRI';
+    }
+
+    // Reset idempotency key when cart changes
+    localStorage.removeItem(LS.IDEM);
+    saveCart();
+    showToast(`${prod.nama_produk} (${variant.nama_varian}) masuk keranjang!`, 'success');
+  }
+
+  function updateCartQty(skuId, delta) {
+    const idx = state.cart.findIndex((c) => c.sku_id === skuId);
+    if (idx === -1) return;
+    const item = state.cart[idx];
+    const avail = getLiveStock(skuId, 999);
+    const nextQty = item.qty + delta;
+    if (nextQty <= 0) {
+      state.cart.splice(idx, 1);
+    } else if (nextQty > avail) {
+      showToast(`Stok tersedia hanya ${avail}.`, 'warning');
+      return;
+    } else {
+      item.qty = nextQty;
+    }
+    localStorage.removeItem(LS.IDEM);
+    saveCart();
+    renderCartModal();
+  }
+
+  function clearCart() {
+    state.cart = [];
+    localStorage.removeItem(LS.IDEM);
+    saveCart();
+    closeModal();
+    showToast('Keranjang dikosongkan.', 'info');
+  }
+
+  /* ==================== CHECKOUT & SHIPPING LOGIC ==================== */
+
+  function getCartTotals() {
+    const subtotal = state.cart.reduce((sum, i) => sum + i.harga_jual * i.qty, 0);
+    const totalWeight = state.cart.reduce((sum, i) => sum + i.berat_gram * i.qty, 0);
+    const cat = state.cart[0] ? state.cart[0].kategori : '';
+    let ongkir = 0;
+    let kurirNama = 'PICKUP';
+    let kurirLayanan = 'AMBIL_SENDIRI';
+    let metodePengiriman = state.checkout.deliveryMethod;
+
+    if (cat === 'Produk Digital') {
+      ongkir = 0;
+      kurirNama = 'DIGITAL';
+      kurirLayanan = 'INSTAN';
+      metodePengiriman = 'DIGITAL';
+    } else if (metodePengiriman === 'AMBIL_SENDIRI') {
+      ongkir = 0;
+      kurirNama = 'PICKUP';
+      kurirLayanan = cat === 'Jasa' ? 'ANTAR_SENDIRI' : 'AMBIL_SENDIRI';
+    } else if (metodePengiriman === 'KURIR_LOKAL') {
+      ongkir = state.checkout.localShippingCost || state.tarifKurir.tarif_dasar;
+      kurirNama = 'INTERNAL';
+      kurirLayanan = `${cat === 'Jasa' ? 'JEMPUT' : 'KURIR'} (${state.checkout.distanceKm || 0} km)`;
+    } else if (metodePengiriman === 'EKSPEDISI') {
+      const q = state.checkout.expQuotes[state.checkout.selectedQuoteIdx];
+      if (q) {
+        ongkir = Number(q.ongkir) || 0;
+        kurirNama = q.kurir || 'JNE';
+        kurirLayanan = q.layanan || 'REG';
+      }
+    }
+
+    return { subtotal, totalWeight, cat, ongkir, totalBayar: subtotal + ongkir, kurirNama, kurirLayanan, metodePengiriman };
+  }
+
+  function setDeliveryMethod(method) {
+    state.checkout.deliveryMethod = method;
+    if (method === 'KURIR_LOKAL' && state.profile.lat && state.profile.lng) {
+      recalcLocalDistance(Number(state.profile.lat), Number(state.profile.lng));
+    } else {
+      renderCartModal();
+    }
+  }
+
+  async function detectGpsForShipping() {
+    if (!navigator.geolocation) {
+      showToast('Browser tidak mendukung GPS. Isi koordinat manual.', 'warning');
+      return;
+    }
+    showToast('Mengambil lokasi GPS Anda...', 'info');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        state.profile.lat = pos.coords.latitude.toFixed(6);
+        state.profile.lng = pos.coords.longitude.toFixed(6);
+        lsSet(LS.PROFILE, state.profile);
+        await recalcLocalDistance(pos.coords.latitude, pos.coords.longitude);
+      },
+      () => showToast('Izin GPS ditolak. Masukkan jarak/koordinat manual.', 'error'),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function recalcLocalDistance(lat, lng) {
+    if (isNaN(lat) || isNaN(lng)) return;
+    const res = await computeDistanceKm(lat, lng);
+    state.checkout.distanceKm = res.km;
+    state.checkout.distanceSource = res.source;
+    const calc = calculateLocalCourierFee(res.km);
+    if (!calc.allowed) {
+      state.checkout.localShippingCost = 0;
+      showToast(calc.reason, 'error');
+    } else {
+      state.checkout.localShippingCost = calc.fee;
+      showToast(`Jarak ${res.km} km (${res.source}) • Ongkir ${rp(calc.fee)}`, 'success');
+    }
+    renderCartModal();
+  }
+
+  async function fetchExpeditionQuotes() {
+    const kotaInp = document.getElementById('co-kota');
+    const kota = kotaInp ? kotaInp.value.trim() : state.profile.kota;
+    if (!kota) {
+      showToast('Isi Kota Tujuan terlebih dahulu untuk cek ongkir ekspedisi.', 'warning');
+      return;
+    }
+    state.profile.kota = kota;
+    lsSet(LS.PROFILE, state.profile);
+    const { totalWeight, subtotal } = getCartTotals();
+    state.checkout.loadingQuotes = true;
+    renderCartModal();
+    try {
+      const res = await apiGet({
+        action: 'getLogisticsQuote',
+        kategori: 'Fashion',
+        destination_id: kota,
+        kota_tujuan: kota,
+        berat_gram: Math.max(100, totalWeight),
+        subtotal: subtotal
+      });
+      const expOnly = (res.quotes || []).filter((q) => q.kurir !== 'PICKUP' && q.kurir !== 'INTERNAL');
+      state.checkout.expQuotes = expOnly;
+      state.checkout.selectedQuoteIdx = 0;
+      showToast(`Ditemukan ${expOnly.length} opsi ekspedisi untuk ${kota}.`, 'success');
+    } catch (e) {
+      showToast(e.message || 'Gagal memuat tarif ekspedisi.', 'error');
+    }
+    state.checkout.loadingQuotes = false;
+    renderCartModal();
+  }
+
+  function selectExpeditionQuote(idx) {
+    state.checkout.selectedQuoteIdx = Number(idx) || 0;
+    renderCartModal();
+  }
+
+  async function submitCheckout(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (state.checkout.submitting || state.cart.length === 0) return;
+
+    const getVal = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    const nama = getVal('co-nama');
+    const wa = normPhone(getVal('co-wa'));
+    const email = getVal('co-email');
+    const alamat = getVal('co-alamat');
+    const kota = getVal('co-kota');
+    const catatan = getVal('co-catatan');
+
+    const totals = getCartTotals();
+    if (!nama || !wa) {
+      showToast('Nama lengkap dan No. WhatsApp wajib diisi.', 'warning');
+      return;
+    }
+    if (totals.cat === 'Produk Digital' && !email && !wa) {
+      showToast('Produk Digital wajib menyertakan Email atau No. WhatsApp pengiriman.', 'warning');
+      return;
+    }
+    if (totals.metodePengiriman === 'KURIR_LOKAL') {
+      const check = calculateLocalCourierFee(state.checkout.distanceKm);
+      if (!check.allowed) {
+        showToast(check.reason, 'error');
+        return;
+      }
+      if (!alamat) {
+        showToast('Alamat lengkap wajib diisi untuk pengiriman kurir lokal.', 'warning');
+        return;
+      }
+    }
+    if (totals.metodePengiriman === 'EKSPEDISI') {
+      if (!alamat || !kota) {
+        showToast('Alamat dan Kota Tujuan wajib diisi untuk ekspedisi.', 'warning');
+        return;
+      }
+      if (!state.checkout.expQuotes.length) {
+        showToast('Klik "Cek Ongkir Ekspedisi" terlebih dahulu.', 'warning');
+        return;
+      }
+    }
+
+    state.profile = { ...state.profile, nama, wa, email, alamat, kota };
+    lsSet(LS.PROFILE, state.profile);
+
+    let idemKey = localStorage.getItem(LS.IDEM);
+    if (!idemKey) {
+      idemKey = 'I10-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      localStorage.setItem(LS.IDEM, idemKey);
+    }
+
+    state.checkout.submitting = true;
+    renderCartModal();
+
+    try {
+      const payload = {
+        action: 'createOrderStore',
+        idempotency_key: idemKey,
+        customer_nama: nama,
+        customer_wa: wa,
+        customer_alamat: totals.cat === 'Produk Digital' ? (`Digital Delivery: ${email || wa}`) : alamat,
+        customer_kota: kota || (totals.cat === 'Produk Digital' ? 'Digital' : 'Lokal'),
+        metode_pengiriman: totals.metodePengiriman,
+        kurir_nama: totals.kurirNama,
+        kurir_layanan: totals.kurirLayanan,
+        ongkir_nominal: totals.ongkir,
+        metode_bayar: 'QRIS',
+        catatan_customer: [catatan, email ? `Email: ${email}` : ''].filter(Boolean).join(' | '),
+        items: state.cart.map((c) => ({ sku_id: c.sku_id, qty: c.qty }))
+      };
+
+      const res = await apiPost(payload);
+      localStorage.removeItem(LS.IDEM);
+
+      const orderSummary = {
+        order_id: res.order_id,
+        kategori_order: res.kategori_order || totals.cat,
+        total_bayar: Number(res.total_bayar) || totals.totalBayar,
+        ongkir_nominal: Number(res.ongkir_nominal) || totals.ongkir,
+        status_order: res.status_order || 'Menunggu Bayar',
+        lock_expires_at: res.lock_expires_at || '',
+        rekening_transfer: res.rekening_transfer || state.config.REKENING_TRANSFER || '',
+        created_at: new Date().toISOString()
+      };
+
+      // Simpan ke riwayat order lokal
+      state.myOrders = [orderSummary, ...state.myOrders.filter((o) => o.order_id !== orderSummary.order_id)].slice(0, 20);
+      lsSet(LS.ORDERS, state.myOrders);
+
+      state.cart = [];
+      saveCart();
+      state.activePaymentOrder = orderSummary;
+      state.checkout.submitting = false;
+      openPaymentModal(orderSummary);
+      showToast('Pesanan berhasil dibuat! Stok terkunci sementara untuk Anda.', 'success');
+    } catch (e) {
+      state.checkout.submitting = false;
+      showToast(e.message || 'Checkout gagal diproses.', 'error');
+      renderCartModal();
+    }
+  }
+
+  /* ==================== QRIS PAYMENT & PROOF UPLOAD ==================== */
+
+  function openPaymentModal(orderObj) {
+    state.activePaymentOrder = orderObj;
+    const root = document.getElementById('store-modal-root');
+    if (!root) return;
+
+    const qrisResult = global.I10Qris.convertStaticToDynamic(state.config.MASTER_QRIS_PAYLOAD || '', orderObj.total_bayar);
+
+    root.innerHTML = `
+      <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+          <div>
+            <div class="text-[10px] font-black text-[#FFD700] tracking-wider uppercase">Pembayaran Pesanan</div>
+            <div class="text-sm font-black font-mono">${esc(orderObj.order_id)}</div>
+          </div>
+          <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"><i class="fas fa-times"></i></button>
+        </div>
+
+        <div class="p-4 sm:p-5 overflow-y-auto space-y-4">
+          <div class="rounded-2xl p-3.5 text-center border-2 i10-gold-border i10-grad text-white shadow-md">
+            <div class="text-[10px] font-black text-[#FFD700] uppercase">Total Bayar Tepat</div>
+            <div class="text-2xl font-black mt-0.5">${esc(rp(orderObj.total_bayar))}</div>
+            <div id="pay-countdown" class="text-[11px] font-bold text-amber-200 mt-1">Batas waktu kunci stok aktif</div>
+          </div>
+
+          ${qrisResult.ok ? `
+            <div class="rounded-3xl p-4 text-center space-y-3 border-2 border-[#FFD700] bg-gradient-to-b from-[#800000]/5 to-[#000080]/5">
+              <div class="text-xs font-black text-[#800000] uppercase"><i class="fas fa-qrcode mr-1"></i>QRIS Dinamis Otomatis (Nominal Terkunci)</div>
+              <div class="inline-block p-3 bg-white rounded-2xl border-2 border-[#800000] shadow-sm">
+                <div id="i10-qris-canvas-wrap" class="flex items-center justify-center"></div>
+              </div>
+              <div class="text-[11px] font-bold text-slate-600">Merchant: <span class="text-slate-900">${esc(qrisResult.merchantName)}</span></div>
+              <button type="button" onclick="window.I10Store.downloadQris()" class="w-full py-2.5 rounded-xl i10-bg-accent text-[#000080] text-xs font-black shadow cursor-pointer flex items-center justify-center gap-2">
+                <i class="fas fa-download"></i><span>Download PNG QRIS</span>
+              </button>
+            </div>
+          ` : `
+            <div class="rounded-2xl p-3.5 bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+              <div class="font-extrabold"><i class="fas fa-building-columns mr-1"></i>Transfer Manual / Rekening Toko</div>
+              <div class="font-bold text-sm text-[#000080]">${esc(orderObj.rekening_transfer || state.config.REKENING_TRANSFER || 'Hubungi Admin via Chat Toko')}</div>
+              <div class="text-[10px] text-amber-700">${esc(qrisResult.error)}</div>
+            </div>
+          `}
+
+          <div class="rounded-2xl p-4 bg-slate-50 border border-slate-200 space-y-3">
+            <div class="text-xs font-black text-[#000080]"><i class="fas fa-receipt text-[#800000] mr-1.5"></i>Upload Bukti Pembayaran (Auto-Kompres &lt; 150 KB)</div>
+            <input type="file" id="proof-file-input" accept="image/*" class="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-[#800000] file:text-[#FFD700] cursor-pointer" />
+            <div id="proof-status-note" class="text-[11px] text-slate-500">Pilih foto/screenshot bukti bayar, lalu klik Kirim Bukti.</div>
+            <button type="button" id="btn-upload-proof" onclick="window.I10Store.uploadProof('${esc(orderObj.order_id)}')" class="w-full py-2.5 rounded-xl i10-grad text-white text-xs font-black border border-[#FFD700] shadow cursor-pointer">
+              <i class="fas fa-cloud-arrow-up text-[#FFD700] mr-1.5"></i>Kirim Bukti Pembayaran
+            </button>
+          </div>
+
+          <button type="button" onclick="window.I10Store.trackSpecificOrder('${esc(orderObj.order_id)}')" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
+            Lihat Status Pelacakan Pesanan &rarr;
+          </button>
+        </div>
+      </div>
+    `;
+    root.classList.remove('hidden');
+
+    if (qrisResult.ok) {
+      setTimeout(() => {
+        const el = document.getElementById('i10-qris-canvas-wrap');
+        global.I10Qris.renderQrToElement(el, qrisResult.payload, 210);
+      }, 30);
+    }
+    startCountdown(orderObj.lock_expires_at, 'pay-countdown');
+  }
+
+  function downloadQris() {
+    const ord = state.activePaymentOrder;
+    if (!ord) return;
+    const el = document.getElementById('i10-qris-canvas-wrap');
+    const qRes = global.I10Qris.convertStaticToDynamic(state.config.MASTER_QRIS_PAYLOAD || '', ord.total_bayar);
+    const ok = global.I10Qris.downloadBrandedQrisPng({
+      containerEl: el,
+      orderId: ord.order_id,
+      amountLabel: rp(ord.total_bayar),
+      merchantName: qRes.merchantName || state.config.NAMA_USAHA || 'I10 STORE MQ12',
+      primary: state.theme.primary,
+      secondary: state.theme.secondary,
+      accent: state.theme.accent
+    });
+    if (ok) showToast('PNG QRIS berhasil diunduh!', 'success');
+    else showToast('Gagal membuat gambar PNG QRIS.', 'error');
+  }
+
+  async function uploadProof(orderId, inputId) {
+    const inp = document.getElementById(inputId || 'proof-file-input');
+    const file = inp && inp.files && inp.files[0];
+    if (!file) {
+      showToast('Pilih gambar bukti pembayaran terlebih dahulu.', 'warning');
+      return;
+    }
+    const noteEl = document.getElementById('proof-status-note');
+    const btn = document.getElementById('btn-upload-proof');
+    if (btn) btn.disabled = true;
+    if (noteEl) noteEl.textContent = 'Mengompresi gambar via Canvas (< 150 KB)...';
+
+    try {
+      const comp = await compressImageFile(file, 900, 0.68, 150 * 1024);
+      if (noteEl) noteEl.textContent = `Mengunggah bukti (${comp.sizeKb} KB, ${comp.width}x${comp.height}px)...`;
+
+      await apiPost({
+        action: 'uploadPaymentProof',
+        order_id: orderId,
+        id_order: orderId,
+        image_base64: comp.dataUrl,
+        file_base64: comp.dataUrl,
+        mime_type: 'image/jpeg',
+        file_name: `BUKTI_${orderId}.jpg`
+      });
+
+      showToast('Bukti pembayaran terkirim! Status berubah ke Menunggu Verifikasi.', 'success');
+      closeModal();
+      trackSpecificOrder(orderId);
+    } catch (e) {
+      showToast(e.message || 'Gagal mengunggah bukti pembayaran.', 'error');
+      if (noteEl) noteEl.textContent = e.message || 'Upload gagal.';
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  /* ==================== TRACK ORDER (6 STATUS LIVE) ==================== */
+
+  function startCountdown(expiresIso, elementId) {
+    clearInterval(state.countdownTimer);
+    if (!expiresIso) return;
+    const expMs = new Date(expiresIso).getTime();
+    if (isNaN(expMs)) return;
+
+    const tick = () => {
+      const el = document.getElementById(elementId);
+      if (!el) return;
+      const diff = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+      if (diff <= 0) {
+        el.textContent = 'Waktu kunci stok telah berakhir (Auto-Release).';
+        clearInterval(state.countdownTimer);
+        return;
+      }
+      const m = String(Math.floor(diff / 60)).padStart(2, '0');
+      const s = String(diff % 60).padStart(2, '0');
+      el.innerHTML = `<i class="fas fa-hourglass-half mr-1"></i>Batas bayar: <strong>${m}:${s}</strong>`;
+    };
+    tick();
+    state.countdownTimer = setInterval(tick, 1000);
+  }
+
+  async function trackSpecificOrder(orderId) {
+    const cleanId = String(orderId || '').trim();
+    if (!cleanId) {
+      showToast('Masukkan Order ID terlebih dahulu.', 'warning');
+      return;
+    }
+    state.view = 'track';
+    state.trackedOrderId = cleanId;
+    state.trackedOrderData = null;
+
+    if (state.trackedOrderLiveRef) {
+      state.trackedOrderLiveRef.off();
+      state.trackedOrderLiveRef = null;
+    }
+
+    renderMain();
+
+    // 1. Live Firebase listener
+    if (db) {
+      state.trackedOrderLiveRef = db.ref('usaha_mq12/orders_live/' + fbSafeKey(cleanId));
+      state.trackedOrderLiveRef.on('value', (snap) => {
+        const live = snap.val();
+        if (live && typeof live === 'object') {
+          state.trackedOrderData = Object.assign({}, state.trackedOrderData || {}, live);
+          renderMain();
+          if (state.trackedOrderData.status_order === 'Menunggu Bayar') {
+            startCountdown(state.trackedOrderData.lock_expires_at, 'track-countdown');
+          }
+        }
+      });
+    }
+
+    // 2. Fallback / Detail lengkap dari GAS trackOrder
+    try {
+      const res = await apiGet({ action: 'trackOrder', order_id: cleanId });
+      if (res.order) {
+        state.trackedOrderData = Object.assign({}, res.order, state.trackedOrderData || {}, {
+          items: res.order.items || [],
+          alasan_penolakan: res.order.alasan_penolakan || (state.trackedOrderData && state.trackedOrderData.alasan_penolakan) || ''
+        });
+        renderMain();
+        if (state.trackedOrderData.status_order === 'Menunggu Bayar') {
+          startCountdown(state.trackedOrderData.lock_expires_at, 'track-countdown');
+        }
+      }
+    } catch (e) {
+      if (!state.trackedOrderData) showToast(e.message || 'Order tidak ditemukan.', 'error');
+    }
+  }
+
+  /* ==================== CHAT TOKO PER KATEGORI ==================== */
+
+  function bindChatStream() {
+    if (state.chatRef) { state.chatRef.off(); state.chatRef = null; }
+    const wa = normPhone(state.profile.wa);
+    if (!db || !wa) {
+      state.chatMessages = [];
+      return;
+    }
+    const catKey = fbSafeKey(state.chatCategory);
+    state.chatRef = db.ref(`usaha_mq12/chats/${catKey}/${wa}/messages`);
+    state.chatRef.limitToLast(60).on('value', (snap) => {
+      const val = snap.val() || {};
+      state.chatMessages = Object.keys(val)
+        .map((id) => ({ id, ...val[id] }))
+        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      if (state.view === 'chat') {
+        renderMain();
+        setTimeout(() => {
+          const box = document.getElementById('chat-messages-box');
+          if (box) box.scrollTop = box.scrollHeight;
+        }, 40);
+      }
+    });
+  }
+
+  function setChatCategory(cat) {
+    state.chatCategory = cat;
+    lsSet(LS.CHAT_CAT, cat);
+    bindChatStream();
+    renderMain();
+  }
+
+  function saveChatIdentity(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    const nama = String(((document.getElementById('chat-id-nama') || {}).value) || '').trim();
+    const wa = normPhone(((document.getElementById('chat-id-wa') || {}).value) || '');
+    if (!nama || !wa) {
+      showToast('Isi Nama dan Nomor WhatsApp untuk memulai Chat Toko.', 'warning');
+      return;
+    }
+    state.profile.nama = nama;
+    state.profile.wa = wa;
+    lsSet(LS.PROFILE, state.profile);
+    bindChatStream();
+    renderMain();
+  }
+
+  async function sendChatText(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    const inp = document.getElementById('chat-text-input');
+    const text = inp ? inp.value.trim() : '';
+    const wa = normPhone(state.profile.wa);
+    if (!text || !wa || !db) return;
+
+    const catKey = fbSafeKey(state.chatCategory);
+    const metaRef = db.ref(`usaha_mq12/chats/${catKey}/${wa}`);
+    const now = Date.now();
+    await metaRef.child('messages').push({
+      sender: 'customer',
+      sender_name: state.profile.nama || wa,
+      text: text,
+      photo_url: '',
+      ts: now
+    });
+    await metaRef.update({
+      customer_nama: state.profile.nama || wa,
+      customer_wa: wa,
+      kategori: state.chatCategory,
+      last_message: text,
+      last_ts: now,
+      unread_admin: true
+    });
+    if (inp) inp.value = '';
+  }
+
+  async function sendChatPhoto(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    const wa = normPhone(state.profile.wa);
+    if (!file || !wa || !db) return;
+    state.chatSending = true;
+    showToast('Mengompres & mengunggah foto chat...', 'info');
+    try {
+      const comp = await compressImageFile(file, 900, 0.68, 150 * 1024);
+      const res = await apiPost({
+        action: 'uploadChatPhoto',
+        image_base64: comp.dataUrl,
+        file_base64: comp.dataUrl,
+        mime_type: 'image/jpeg',
+        file_name: `CHAT_${wa}_${Date.now()}.jpg`
+      });
+      const catKey = fbSafeKey(state.chatCategory);
+      const metaRef = db.ref(`usaha_mq12/chats/${catKey}/${wa}`);
+      const now = Date.now();
+      await metaRef.child('messages').push({
+        sender: 'customer',
+        sender_name: state.profile.nama || wa,
+        text: '[Foto Lampiran]',
+        photo_url: res.foto_chat_url,
+        ts: now
+      });
+      await metaRef.update({
+        customer_nama: state.profile.nama || wa,
+        customer_wa: wa,
+        kategori: state.chatCategory,
+        last_message: '📷 Foto',
+        last_ts: now,
+        unread_admin: true
+      });
+      showToast('Foto chat terkirim!', 'success');
+    } catch (e) {
+      showToast(e.message || 'Gagal kirim foto.', 'error');
+    }
+    state.chatSending = false;
+    inputEl.value = '';
+  }
+
+  /* ==================== RENDERERS ==================== */
+
+  function openView(v) {
+    state.view = v;
+    if (v === 'chat') bindChatStream();
+    if (v === 'track' && !state.trackedOrderId && state.myOrders[0]) {
+      trackSpecificOrder(state.myOrders[0].order_id);
+      return;
+    }
+    renderMain();
+  }
+
+  function closeModal() {
+    clearInterval(state.countdownTimer);
+    const root = document.getElementById('store-modal-root');
+    if (root) { root.innerHTML = ''; root.classList.add('hidden'); }
+  }
+
+  function openCartModal() {
+    renderCartModal();
+    const root = document.getElementById('store-modal-root');
+    if (root) root.classList.remove('hidden');
+  }
+
+  function renderCartModal() {
+    const root = document.getElementById('store-modal-root');
+    if (!root) return;
+    if (state.cart.length === 0) {
+      root.innerHTML = `
+        <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-6 text-center space-y-3 shadow-2xl">
+          <div class="w-14 h-14 rounded-2xl mx-auto i10-grad text-[#FFD700] flex items-center justify-center text-2xl"><i class="fas fa-cart-shopping"></i></div>
+          <h3 class="text-base font-black text-[#000080]">Keranjang Masih Kosong</h3>
+          <p class="text-xs text-slate-500">Pilih produk dari kategori Jasa, F&amp;B, Fashion, atau Produk Digital.</p>
+          <button type="button" onclick="window.I10Store.closeModal()" class="px-6 py-2.5 rounded-xl i10-grad text-white text-xs font-black cursor-pointer">Mulai Belanja</button>
+        </div>`;
+      return;
+    }
+
+    const t = getCartTotals();
+    const dm = state.checkout.deliveryMethod;
+
+    let deliverySection = '';
+    if (t.cat === 'Produk Digital') {
+      deliverySection = `
+        <div class="rounded-2xl p-3 bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 space-y-2">
+          <div class="font-extrabold"><i class="fas fa-bolt text-indigo-600 mr-1"></i>Pengiriman Produk Digital — Ongkir Rp 0</div>
+          <input type="email" id="co-email" value="${esc(state.profile.email)}" placeholder="Email tujuan pengiriman (wajib jika tanpa WA)" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-bold" />
+        </div>`;
+    } else {
+      const opt1Label = t.cat === 'Jasa' ? 'Antar Sendiri (Rp 0)' : 'Ambil Sendiri (Rp 0)';
+      const opt2Label = t.cat === 'Jasa' ? 'Jemput Kurir (Tarif Jarak)' : 'Kurir Lokal (OSRM / Jarak)';
+      deliverySection = `
+        <div class="space-y-2.5">
+          <label class="block text-[11px] font-extrabold uppercase text-[#000080]">Metode Pengiriman (${esc(t.cat)})</label>
+          <div class="grid grid-cols-${t.cat === 'Fashion' ? '3' : '2'} gap-2">
+            <button type="button" onclick="window.I10Store.setDeliveryMethod('AMBIL_SENDIRI')" class="p-2.5 rounded-xl border text-[11px] font-extrabold cursor-pointer ${dm === 'AMBIL_SENDIRI' ? 'border-[#800000] bg-[#800000]/10 text-[#800000]' : 'border-slate-200 text-slate-600'}">${opt1Label}</button>
+            <button type="button" onclick="window.I10Store.setDeliveryMethod('KURIR_LOKAL')" class="p-2.5 rounded-xl border text-[11px] font-extrabold cursor-pointer ${dm === 'KURIR_LOKAL' ? 'border-[#800000] bg-[#800000]/10 text-[#800000]' : 'border-slate-200 text-slate-600'}">${opt2Label}</button>
+            ${t.cat === 'Fashion' ? `<button type="button" onclick="window.I10Store.setDeliveryMethod('EKSPEDISI')" class="p-2.5 rounded-xl border text-[11px] font-extrabold cursor-pointer ${dm === 'EKSPEDISI' ? 'border-[#000080] bg-[#000080]/10 text-[#000080]' : 'border-slate-200 text-slate-600'}">Ekspedisi Luar Kota</button>` : ''}
+          </div>
+
+          ${dm === 'KURIR_LOKAL' ? `
+            <div class="rounded-2xl p-3 bg-amber-50/70 border border-amber-200 space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-extrabold text-amber-950"><i class="fas fa-location-dot text-[#800000] mr-1"></i>Hitung Jarak Kurir Lokal</span>
+                <button type="button" onclick="window.I10Store.detectGpsForShipping()" class="px-2.5 py-1 rounded-lg i10-grad text-[#FFD700] text-[10px] font-black cursor-pointer"><i class="fas fa-crosshairs mr-1"></i>Pakai GPS</button>
+              </div>
+              <div class="text-[11px] font-bold text-slate-700">
+                Jarak terukur: <strong>${state.checkout.distanceKm || 0} km</strong> ${state.checkout.distanceSource ? `(${esc(state.checkout.distanceSource)})` : ''} &bull; Ongkir: <strong class="text-[#800000]">${esc(rp(t.ongkir))}</strong>
+              </div>
+              <div class="text-[10px] text-slate-500">Dasar ${state.tarifKurir.dasar_km} km = ${rp(state.tarifKurir.tarif_dasar)}, +${rp(state.tarifKurir.per_km_berikutnya)}/km (maks ${state.tarifKurir.maks_km} km)</div>
+            </div>
+          ` : ''}
+
+          ${dm === 'EKSPEDISI' ? `
+            <div class="rounded-2xl p-3 bg-blue-50/70 border border-blue-200 space-y-2 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-extrabold text-[#000080]"><i class="fas fa-truck mr-1"></i>Ekspedisi (${t.totalWeight} gram)</span>
+                <button type="button" onclick="window.I10Store.fetchExpeditionQuotes()" class="px-2.5 py-1 rounded-lg bg-[#000080] text-[#FFD700] text-[10px] font-black cursor-pointer">${state.checkout.loadingQuotes ? 'Memuat...' : 'Cek Ongkir'}</button>
+              </div>
+              ${state.checkout.expQuotes.length ? `
+                <select onchange="window.I10Store.selectExpeditionQuote(this.value)" class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs font-bold">
+                  ${state.checkout.expQuotes.map((q, idx) => `<option value="${idx}" ${idx === state.checkout.selectedQuoteIdx ? 'selected' : ''}>${esc(q.kurir_nama)} ${esc(q.layanan)} (${esc(q.etd)}) — ${esc(rp(q.ongkir))}</option>`).join('')}
+                </select>
+              ` : '<div class="text-[11px] text-slate-500">Isi Kota Tujuan di bawah, lalu klik "Cek Ongkir".</div>'}
+            </div>
+          ` : ''}
+        </div>`;
+    }
+
+    root.innerHTML = `
+      <form onsubmit="window.I10Store.submitCheckout(event)" class="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+          <div>
+            <div class="text-[10px] font-black text-[#FFD700] uppercase">1 CO = 1 Kategori • ${esc(t.cat)}</div>
+            <h3 class="text-sm font-black">Keranjang &amp; Checkout</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="window.I10Store.clearCart()" class="px-2.5 py-1 rounded-lg bg-rose-600/80 text-[10px] font-bold cursor-pointer">Kosongkan</button>
+            <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center cursor-pointer"><i class="fas fa-times"></i></button>
+          </div>
+        </div>
+
+        <div class="p-4 overflow-y-auto space-y-4">
+          <div class="space-y-2">
+            ${state.cart.map((it) => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-extrabold text-slate-900 truncate">${esc(it.nama_produk)}</div>
+                  <div class="text-[10px] text-slate-500">${esc(it.nama_varian)} &bull; ${esc(rp(it.harga_jual))}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="window.I10Store.updateCartQty('${esc(it.sku_id)}', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-xs font-black cursor-pointer">-</button>
+                  <span class="w-6 text-center text-xs font-black">${it.qty}</span>
+                  <button type="button" onclick="window.I10Store.updateCartQty('${esc(it.sku_id)}', 1)" class="w-7 h-7 rounded-lg i10-bg-primary text-[#FFD700] text-xs font-black cursor-pointer">+</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          ${deliverySection}
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input type="text" id="co-nama" required value="${esc(state.profile.nama)}" placeholder="Nama Lengkap *" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+            <input type="tel" id="co-wa" required value="${esc(state.profile.wa)}" placeholder="No. WhatsApp (08...) *" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+            ${t.cat !== 'Produk Digital' ? `
+              <input type="text" id="co-kota" value="${esc(state.profile.kota)}" placeholder="Kota / Kecamatan" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+              <input type="text" id="co-alamat" value="${esc(state.profile.alamat)}" placeholder="Alamat Lengkap" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+            ` : ''}
+          </div>
+          <input type="text" id="co-catatan" value="${esc(state.checkout.catatan)}" placeholder="Catatan pesanan (opsional)" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+
+          <div class="rounded-2xl p-3.5 bg-slate-900 text-white space-y-1 text-xs">
+            <div class="flex justify-between text-slate-300"><span>Subtotal Produk</span><span class="font-bold">${esc(rp(t.subtotal))}</span></div>
+            <div class="flex justify-between text-slate-300"><span>Ongkos Kirim</span><span class="font-bold">${esc(rp(t.ongkir))}</span></div>
+            <div class="flex justify-between text-sm font-black text-[#FFD700] pt-1.5 border-t border-white/15"><span>Total Bayar</span><span>${esc(rp(t.totalBayar))}</span></div>
+          </div>
+
+          <button type="submit" ${state.checkout.submitting ? 'disabled' : ''} class="w-full py-3 rounded-2xl i10-grad text-white text-xs sm:text-sm font-black border-2 i10-gold-border shadow-lg cursor-pointer">
+            <i class="fas ${state.checkout.submitting ? 'fa-spinner fa-spin' : 'fa-lock'} text-[#FFD700] mr-1.5"></i>
+            ${state.checkout.submitting ? 'Mengunci Stok & Membuat Pesanan...' : 'Buat Pesanan & Tampilkan QRIS Dinamis'}
+          </button>
+        </div>
+      </form>`;
+  }
+
+  function renderCatalogView() {
+    const activeCats = CATEGORIES_META.filter((c) => state.visibleCategories[c.key] !== false);
+    const q = state.searchQuery.toLowerCase().trim();
+    const filtered = state.products.filter((p) => {
+      if (state.visibleCategories[p.canonical_category] === false) return false;
+      if (state.activeCategory !== 'ALL' && p.canonical_category !== state.activeCategory) return false;
+      if (q && !(String(p.nama_produk || '').toLowerCase().includes(q) || String(p.deskripsi || '').toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    return `
+      <!-- SEARCH & CATEGORY TABS -->
+      <div class="bg-white rounded-3xl p-3.5 border border-slate-200 shadow-xs space-y-3">
+        <div class="relative">
+          <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="search" value="${esc(state.searchQuery)}" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, jasa, kuliner, fashion..." class="w-full pl-9 pr-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#800000]" />
+        </div>
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" onclick="window.I10Store.setCategory('ALL')" class="px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer ${state.activeCategory === 'ALL' ? 'i10-grad text-[#FFD700] shadow' : 'bg-slate-100 text-slate-700'}">Semua (${activeCats.length})</button>
+          ${activeCats.map((c) => `
+            <button type="button" onclick="window.I10Store.setCategory('${esc(c.key)}')" class="px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${state.activeCategory === c.key ? 'i10-grad text-[#FFD700] shadow' : 'bg-slate-100 text-slate-700'}">
+              <i class="fas ${c.icon}"></i><span>${esc(c.label)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- PRODUCT GRID -->
+      ${filtered.length === 0 ? `
+        <div class="bg-white rounded-3xl p-10 text-center border border-slate-200 space-y-2">
+          <i class="fas fa-box-open text-3xl text-slate-300"></i>
+          <div class="text-sm font-extrabold text-slate-700">Belum ada produk pada kategori ini.</div>
+          <p class="text-xs text-slate-500">Produk baru yang ditambahkan dari I10-Pos otomatis muncul realtime di sini.</p>
+        </div>
+      ` : `
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          ${filtered.map((p) => {
+            const variants = p.variants || [];
+            const selSkuId = state.selectedVariantByProd[p.product_id] || (variants[0] && variants[0].sku_id);
+            const curVar = variants.find((v) => v.sku_id === selSkuId) || variants[0] || { sku_id: '', nama_varian: 'Reguler', harga_jual: p.harga_mulai || 0, stok_tersedia: 0 };
+            const liveStok = getLiveStock(curVar.sku_id, curVar.stok_tersedia);
+            const catMeta = CATEGORIES_META.find((m) => m.key === p.canonical_category) || CATEGORIES_META[2];
+            const quotaLabel = p.canonical_category === 'Jasa' ? `${liveStok} Slot` : (p.canonical_category === 'F&B' ? `${liveStok} Porsi` : `Stok ${liveStok}`);
+
+            return `
+              <article class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col justify-between">
+                <div>
+                  <div class="relative aspect-square bg-slate-100 overflow-hidden">
+                    ${p.foto_url ? `<img src="${esc(p.foto_url)}" alt="${esc(p.nama_produk)}" class="w-full h-full object-cover" loading="lazy" />` : `<div class="w-full h-full i10-grad opacity-90 flex items-center justify-center text-[#FFD700] text-3xl"><i class="fas ${catMeta.icon}"></i></div>`}
+                    <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[9px] font-black i10-grad text-[#FFD700] border border-[#FFD700]/60">${esc(p.canonical_category)}</span>
+                    <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[9px] font-extrabold ${liveStok > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">${liveStok > 0 ? quotaLabel : 'Habis'}</span>
+                  </div>
+                  <div class="p-3 space-y-2">
+                    <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 line-clamp-2 leading-snug">${esc(p.nama_produk)}</h3>
+                    <div class="text-sm font-black i10-text-primary">${esc(rp(curVar.harga_jual))}</div>
+                    ${variants.length > 1 ? `
+                      <div class="flex flex-wrap gap-1">
+                        ${variants.map((v) => {
+                          const vs = getLiveStock(v.sku_id, v.stok_tersedia);
+                          const active = v.sku_id === curVar.sku_id;
+                          return `<button type="button" onclick="window.I10Store.selectVariant('${esc(p.product_id)}','${esc(v.sku_id)}')" class="px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer ${active ? 'border-[#800000] bg-[#800000] text-[#FFD700]' : 'border-slate-200 text-slate-600'} ${vs <= 0 ? 'opacity-40 line-through' : ''}">${esc(v.nama_varian)}</button>`;
+                        }).join('')}
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+                <div class="px-3 pb-3">
+                  <button type="button" ${liveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-xl text-xs font-black cursor-pointer transition-all ${liveStok > 0 ? 'i10-grad text-[#FFD700] hover:opacity-95' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}">
+                    <i class="fas fa-plus mr-1"></i>${liveStok > 0 ? 'Tambah' : 'Stok Habis'}
+                  </button>
+                </div>
+              </article>`;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  function renderTrackView() {
+    const d = state.trackedOrderData;
+    const status = d ? String(d.status_order || '') : '';
+    const isRejected = status === 'Bukti Ditolak';
+    const isExpired = status === 'Kadaluarsa' || status === 'Dibatalkan';
+    const curStepIdx = ORDER_STEPS.indexOf(status);
+
+    return `
+      <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-black text-[#000080]"><i class="fas fa-truck-fast text-[#800000] mr-1.5"></i>Lacak Pesanan Realtime (6 Status)</h2>
+            <p class="text-[11px] text-slate-500">Pantau progres live dari /usaha_mq12/orders_live.</p>
+          </div>
+          <button type="button" onclick="window.I10Store.openView('catalog')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-extrabold cursor-pointer">&larr; Katalog</button>
+        </div>
+
+        <form onsubmit="event.preventDefault(); window.I10Store.trackSpecificOrder(document.getElementById('track-id-input').value)" class="flex gap-2">
+          <input type="text" id="track-id-input" value="${esc(state.trackedOrderId)}" placeholder="Masukkan Order ID (contoh: ORD-2026...)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold font-mono" />
+          <button type="submit" class="px-4 py-2.5 rounded-xl i10-grad text-[#FFD700] text-xs font-black cursor-pointer">Lacak</button>
+        </form>
+
+        ${state.myOrders.length ? `
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span class="text-[10px] font-bold text-slate-400 shrink-0">Riwayat:</span>
+            ${state.myOrders.slice(0, 6).map((o) => `<button type="button" onclick="window.I10Store.trackSpecificOrder('${esc(o.order_id)}')" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border cursor-pointer shrink-0 ${o.order_id === state.trackedOrderId ? 'bg-[#800000] text-[#FFD700] border-[#800000]' : 'bg-slate-50 text-slate-700 border-slate-200'}">${esc(o.order_id)}</button>`).join('')}
+          </div>
+        ` : ''}
+
+        ${d ? `
+          <div class="rounded-2xl p-4 border-2 i10-gold-border bg-gradient-to-br from-[#800000]/5 to-[#000080]/5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-mono font-black text-[#000080]">${esc(d.order_id)}</div>
+                <div class="text-[11px] text-slate-600">${esc(d.kategori_order || '')} &bull; Total: <strong class="text-[#800000]">${esc(rp(d.total_bayar))}</strong></div>
+              </div>
+              <span class="px-3 py-1 rounded-full text-xs font-black ${isRejected || isExpired ? 'bg-rose-600 text-white' : (status === 'Selesai' ? 'bg-emerald-600 text-white' : 'i10-grad text-[#FFD700]')}">${esc(status)}</span>
+            </div>
+
+            ${status === 'Menunggu Bayar' ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-100 text-amber-950 text-xs font-bold">
+                <div id="track-countdown">Menghitung batas waktu bayar...</div>
+                <button type="button" onclick="window.I10Store.openPaymentFromTracked()" class="px-3 py-1.5 rounded-lg i10-grad text-[#FFD700] text-xs font-black cursor-pointer">Bayar QRIS / Upload Bukti</button>
+              </div>
+            ` : ''}
+
+            ${isRejected ? `
+              <div class="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 space-y-2.5">
+                <div class="text-xs font-black text-rose-700"><i class="fas fa-circle-exclamation mr-1"></i>Bukti Pembayaran Ditolak Kasir</div>
+                <div class="text-xs text-rose-800">Alasan: <strong>${esc(d.alasan_penolakan || 'Bukti transfer kurang jelas / nominal tidak sesuai.')}</strong></div>
+                <input type="file" id="reupload-proof-input" accept="image/*" class="w-full text-xs" />
+                <button type="button" onclick="window.I10Store.uploadProof('${esc(d.order_id)}','reupload-proof-input')" class="px-4 py-2 rounded-xl bg-rose-700 text-white text-xs font-black cursor-pointer">Upload Ulang Bukti Bayar</button>
+              </div>
+            ` : ''}
+
+            <!-- 5 LINEAR STEPPER + REJECT BRANCH -->
+            <div class="grid grid-cols-5 gap-1.5 pt-1">
+              ${ORDER_STEPS.map((stName, i) => {
+                const done = curStepIdx >= i && !isExpired;
+                return `<div class="text-center">
+                  <div class="h-2 rounded-full mb-1 ${done ? 'i10-grad' : 'bg-slate-200'}"></div>
+                  <div class="text-[9px] sm:text-[10px] font-extrabold leading-tight ${done ? 'text-[#000080]' : 'text-slate-400'}">${stName}</div>
+                </div>`;
+              }).join('')}
+            </div>
+
+            ${d.resi_pengiriman ? `<div class="text-xs font-bold bg-white p-2.5 rounded-xl border border-slate-200">No. Resi Pengiriman: <span class="font-mono text-[#000080]">${esc(d.resi_pengiriman)}</span></div>` : ''}
+
+            ${Array.isArray(d.items) && d.items.length ? `
+              <div class="space-y-1 pt-2 border-t border-slate-200/80">
+                ${d.items.map((it) => `<div class="flex justify-between text-xs"><span>${esc(it.nama_produk)} (${esc(it.nama_varian)}) x${it.qty}</span><span class="font-bold">${esc(rp(it.subtotal))}</span></div>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : '<div class="text-center py-8 text-xs text-slate-400 font-bold">Masukkan Order ID untuk melihat status pesanan Anda.</div>'}
+      </div>
+    `;
+  }
+
+  function renderChatView() {
+    const wa = normPhone(state.profile.wa);
+    return `
+      <div class="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden flex flex-col" style="min-height:70vh;">
+        <div class="i10-grad text-white p-4 border-b-2 i10-gold-border space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-black"><i class="fas fa-comments text-[#FFD700] mr-1.5"></i>Chat Toko MQ12</h2>
+              <div class="text-[10px] text-amber-100/85">Terhubung langsung ke Inbox Kasir POS per kategori</div>
+            </div>
+            <button type="button" onclick="window.I10Store.openView('catalog')" class="px-3 py-1 rounded-xl bg-white/15 text-xs font-bold cursor-pointer">&larr; Katalog</button>
+          </div>
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+            ${CATEGORIES_META.map((c) => `
+              <button type="button" onclick="window.I10Store.setChatCategory('${esc(c.key)}')" class="px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap cursor-pointer ${state.chatCategory === c.key ? 'bg-[#FFD700] text-[#000080]' : 'bg-white/15 text-white'}">${esc(c.label)}</button>
+            `).join('')}
+          </div>
+        </div>
+
+        ${!wa ? `
+          <form onsubmit="window.I10Store.saveChatIdentity(event)" class="p-6 space-y-3 max-w-sm mx-auto my-auto w-full">
+            <div class="text-sm font-black text-[#000080] text-center">Mulai Chat Kategori ${esc(state.chatCategory)}</div>
+            <input type="text" id="chat-id-nama" required value="${esc(state.profile.nama)}" placeholder="Nama Anda" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+            <input type="tel" id="chat-id-wa" required placeholder="Nomor WhatsApp (08...)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold" />
+            <button type="submit" class="w-full py-2.5 rounded-xl i10-grad text-[#FFD700] text-xs font-black cursor-pointer">Buka Ruang Chat</button>
+          </form>
+        ` : `
+          <div id="chat-messages-box" class="flex-1 p-4 space-y-2.5 overflow-y-auto bg-slate-50 max-h-[52vh]">
+            ${state.chatMessages.length === 0 ? '<div class="text-center text-xs text-slate-400 py-10">Belum ada pesan. Sapa admin toko untuk bertanya produk!</div>' : state.chatMessages.map((m) => {
+              const isMe = m.sender === 'customer';
+              return `
+                <div class="flex ${isMe ? 'justify-end' : 'justify-start'}">
+                  <div class="max-w-[80%] rounded-2xl px-3.5 py-2 text-xs shadow-xs ${isMe ? 'i10-grad text-white rounded-br-none' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-none'}">
+                    ${m.photo_url ? `<a href="${esc(m.photo_url)}" target="_blank" rel="noopener"><img src="${esc(m.photo_url)}" class="rounded-xl max-h-48 mb-1.5 border border-white/20" /></a>` : ''}
+                    ${m.text ? `<div class="font-medium leading-relaxed break-words">${esc(m.text)}</div>` : ''}
+                    <div class="text-[9px] opacity-70 mt-1 text-right">${m.ts ? new Date(m.ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+          <form onsubmit="window.I10Store.sendChatText(event)" class="p-3 bg-white border-t border-slate-200 flex items-center gap-2">
+            <label class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-[#800000] cursor-pointer shrink-0" title="Kirim Foto">
+              <i class="fas fa-camera"></i>
+              <input type="file" accept="image/*" class="hidden" onchange="window.I10Store.sendChatPhoto(this)" />
+            </label>
+            <input type="text" id="chat-text-input" placeholder="Tulis pesan ke admin ${esc(state.chatCategory)}..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#800000]" />
+            <button type="submit" class="px-4 h-10 rounded-xl i10-grad text-[#FFD700] text-xs font-black cursor-pointer shrink-0"><i class="fas fa-paper-plane"></i></button>
+          </form>
+        `}
+      </div>
+    `;
+  }
+
+  function renderMain() {
+    const main = document.getElementById('store-main');
+    if (!main) return;
+    if (state.view === 'track') main.innerHTML = renderTrackView();
+    else if (state.view === 'chat') main.innerHTML = renderChatView();
+    else main.innerHTML = renderCatalogView();
+  }
+
+  /* ==================== BOOTSTRAP ==================== */
+
+  function init() {
+    state.cart = lsGet(LS.CART, []);
+    state.myOrders = lsGet(LS.ORDERS, []);
+    state.profile = Object.assign(state.profile, lsGet(LS.PROFILE, {}));
+    state.chatCategory = lsGet(LS.CHAT_CAT, 'F&B');
+    updateCartBadges();
+    initFirebase();
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  global.I10Store = {
+    openView,
+    openCartModal,
+    closeModal,
+    setCategory: (c) => { state.activeCategory = c; renderMain(); },
+    setSearch: (q) => { state.searchQuery = q; renderMain(); },
+    selectVariant,
+    addToCart,
+    updateCartQty,
+    clearCart,
+    setDeliveryMethod,
+    detectGpsForShipping,
+    fetchExpeditionQuotes,
+    selectExpeditionQuote,
+    submitCheckout,
+    downloadQris,
+    uploadProof,
+    trackSpecificOrder,
+    openPaymentFromTracked: () => { if (state.trackedOrderData) openPaymentModal(state.trackedOrderData); },
+    setChatCategory,
+    saveChatIdentity,
+    sendChatText,
+    sendChatPhoto
+  };
+
+  document.addEventListener('DOMContentLoaded', init);
+})(window);

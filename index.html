@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>I10 Store — Ekosistem Usaha MQ12</title>
+  <meta name="theme-color" content="#800000" />
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Firebase Compat SDK v10 -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
+  <!-- QRCodeJS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --i10-primary: #800000;
+      --i10-secondary: #000080;
+      --i10-accent: #FFD700;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .i10-grad {
+      background: linear-gradient(135deg, var(--i10-primary) 0%, var(--i10-secondary) 100%);
+    }
+    .i10-gold-border { border-color: var(--i10-accent); }
+    .i10-text-primary { color: var(--i10-primary); }
+    .i10-text-secondary { color: var(--i10-secondary); }
+    .i10-bg-primary { background-color: var(--i10-primary); }
+    .i10-bg-accent { background-color: var(--i10-accent); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+  <!-- TOP HEADER -->
+  <header class="sticky top-0 z-40 i10-grad text-white shadow-lg border-b-2 i10-gold-border">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-2xl bg-white/15 border border-[#FFD700]/60 flex items-center justify-center font-black text-base text-[#FFD700] shrink-0 shadow-inner">
+          I10
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 id="store-brand-name" class="text-sm sm:text-base font-black tracking-tight truncate">I10 Store • Usaha MQ12</h1>
+            <span id="store-status-pill" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/25 text-emerald-100 border border-emerald-300/40 shrink-0">BUKA</span>
+          </div>
+          <div class="flex items-center gap-2 text-[10px] text-amber-100/85">
+            <span id="rtdb-status-dot" class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#FFD700] animate-pulse"></span>Realtime Sync</span>
+            <span>&bull;</span>
+            <span id="store-config-ver">v1</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="window.I10Store.openView('track')" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+          <i class="fas fa-truck-fast text-[#FFD700]"></i><span class="hidden sm:inline">Lacak</span>
+        </button>
+        <button type="button" onclick="window.I10Store.openView('chat')" class="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+          <i class="fas fa-comments text-[#FFD700]"></i><span class="hidden sm:inline">Chat</span>
+        </button>
+        <button type="button" onclick="window.I10Store.openCartModal()" class="relative px-3.5 py-2 rounded-xl i10-bg-accent text-[#000080] text-xs font-black shadow flex items-center gap-1.5 cursor-pointer">
+          <i class="fas fa-cart-shopping"></i>
+          <span class="hidden sm:inline">Keranjang</span>
+          <span id="header-cart-badge" class="px-1.5 py-0.5 rounded-full bg-[#800000] text-[#FFD700] text-[10px] font-black leading-none">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ANNOUNCEMENT BANNER -->
+  <div id="store-banner-wrap" class="bg-amber-50 border-b border-amber-200 text-amber-950 text-xs font-bold">
+    <div class="max-w-5xl mx-auto px-4 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <i class="fas fa-bullhorn text-[#800000] shrink-0"></i>
+        <span id="store-banner-text" class="truncate">Selamat datang di I10 Store — Ekosistem Usaha MQ12!</span>
+      </div>
+      <span id="store-hours-text" class="text-[10px] text-amber-800 shrink-0 hidden sm:inline">08:00 - 21:00 WIB</span>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <main id="store-main" class="max-w-5xl mx-auto px-4 py-4 space-y-4">
+    <!-- Rendered dynamically by app.js -->
+    <div class="py-16 text-center text-slate-400 text-sm font-bold">
+      <i class="fas fa-spinner fa-spin text-2xl text-[#800000] mb-2"></i>
+      <div>Memuat katalog realtime I10 Store...</div>
+    </div>
+  </main>
+
+  <!-- BOTTOM NAVIGATION (MOBILE) -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] sm:hidden">
+    <div class="grid grid-cols-4 h-16">
+      <button type="button" onclick="window.I10Store.openView('catalog')" data-nav-btn="catalog" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#800000]">
+        <i class="fas fa-store text-base"></i><span>Katalog</span>
+      </button>
+      <button type="button" onclick="window.I10Store.openCartModal()" data-nav-btn="cart" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-500">
+        <i class="fas fa-cart-shopping text-base"></i><span>Keranjang</span>
+        <span id="mobile-cart-badge" class="absolute top-1.5 right-5 px-1.5 py-0.5 rounded-full bg-[#800000] text-[#FFD700] text-[9px] font-black leading-none">0</span>
+      </button>
+      <button type="button" onclick="window.I10Store.openView('track')" data-nav-btn="track" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-500">
+        <i class="fas fa-truck-fast text-base"></i><span>Lacak</span>
+      </button>
+      <button type="button" onclick="window.I10Store.openView('chat')" data-nav-btn="chat" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-500">
+        <i class="fas fa-comments text-base"></i><span>Chat</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MODAL ROOT -->
+  <div id="store-modal-root" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"></div>
+
+  <!-- TOAST -->
+  <div id="store-toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-xl max-w-[92vw] text-center transition-all"></div>
+
+  <script src="./qris-helper.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
