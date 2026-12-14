@@ -1363,16 +1363,22 @@
 
     const bannerMsg = state.config.ANNOUNCEMENT_BANNER || 'Belanja mudah & berkah di Ekosistem Usaha MQ12!';
     const hoursMsg = state.config.JAM_OPERASIONAL || '08:00 - 21:00 WIB';
+    const bannerImg = String(state.config.HERO_BANNER_IMAGE_URL || '').trim();
+    const tokoStatus = String(state.config.STATUS_TOKO || 'BUKA').toUpperCase();
 
     return `
       <!-- HERO PROMO BANNER RINGKAS -->
       <section class="rounded-2xl p-4 sm:p-5 text-white shadow-sm i10-grad border-b-2 i10-gold-border relative overflow-hidden">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        ${bannerImg ? `<img src="${esc(bannerImg)}" alt="Promo Banner" onerror="this.remove()" class="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none" />` : ''}
+        <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFD700] text-[#000080] text-[10px] font-black mb-1.5">
-              <i class="fas fa-bolt"></i><span>RESMI EKOSISTEM USAHA MQ12</span>
+            <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFD700] text-[#000080] text-[10px] font-black">
+                <i class="fas fa-bolt"></i><span>RESMI EKOSISTEM USAHA MQ12</span>
+              </span>
+              ${tokoStatus !== 'BUKA' ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">TOKO ${esc(tokoStatus)}</span>` : ''}
             </div>
-            <h2 class="text-sm sm:text-lg font-black leading-snug">${esc(bannerMsg)}</h2>
+            <h2 class="text-sm sm:text-lg font-black leading-snug drop-shadow-xs">${esc(bannerMsg)}</h2>
             <div class="text-[11px] text-amber-100/90 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
               <span><i class="fas fa-clock text-[#FFD700] mr-1"></i>${esc(hoursMsg)}</span>
               <span><i class="fas fa-shield-halved text-[#FFD700] mr-1"></i>Stok Realtime &amp; QRIS Dinamis</span>
