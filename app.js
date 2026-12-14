@@ -37,7 +37,18 @@
 
   const DEFAULT_ORIGIN = { lat: -7.5459, lng: 112.2331, label: 'Toko MQ12 Jombang' };
   const DEFAULT_KURIR = { dasar_km: 3, tarif_dasar: 5000, per_km_berikutnya: 2000, maks_km: 25 };
-  const DEFAULT_THEME = { primary: '#800000', secondary: '#000080', accent: '#FFD700' };
+  const DEFAULT_THEME = {
+    primary: '#800000',
+    primary_text: '#FFD700',
+    secondary: '#000080',
+    secondary_text: '#FFFFFF',
+    accent: '#FFD700',
+    bg: '#F5F5F5',
+    surface: '#FFFFFF',
+    text_main: '#0F172A',
+    text_muted: '#64748B',
+    price_text: '#D97706'
+  };
 
   const ORDER_STEPS = ['Menunggu Bayar', 'Menunggu Verifikasi', 'Diproses', 'Dikirim/Siap', 'Selesai'];
 
@@ -304,18 +315,34 @@
 
   function applyConfigToTheme(cfg) {
     state.config = cfg || {};
+    const validHex = (v, fb) => (/^#[0-9A-Fa-f]{6}$/.test(String(v || '').trim()) ? String(v).trim().toUpperCase() : fb);
+    const fullCfg = safeJson(cfg.STORE_THEME_CONFIG, null);
     const pal = safeJson(cfg.THEME_PALETTE, null);
-    if (pal && typeof pal === 'object') {
-      state.theme = {
-        primary: /^#[0-9a-fA-F]{6}$/.test(pal.primary || '') ? pal.primary : DEFAULT_THEME.primary,
-        secondary: /^#[0-9a-fA-F]{6}$/.test(pal.secondary || '') ? pal.secondary : DEFAULT_THEME.secondary,
-        accent: /^#[0-9a-fA-F]{6}$/.test(pal.accent || '') ? pal.accent : DEFAULT_THEME.accent
-      };
-    }
+    const src = (fullCfg && typeof fullCfg === 'object') ? fullCfg : (pal && typeof pal === 'object' ? pal : {});
+
+    const nextTheme = {};
+    Object.keys(DEFAULT_THEME).forEach((k) => {
+      nextTheme[k] = validHex(src[k], DEFAULT_THEME[k]);
+    });
+    state.theme = nextTheme;
+
     const root = document.documentElement;
-    root.style.setProperty('--i10-primary', state.theme.primary);
-    root.style.setProperty('--i10-secondary', state.theme.secondary);
-    root.style.setProperty('--i10-accent', state.theme.accent);
+    root.style.setProperty('--store-primary', nextTheme.primary);
+    root.style.setProperty('--store-primary-text', nextTheme.primary_text);
+    root.style.setProperty('--store-secondary', nextTheme.secondary);
+    root.style.setProperty('--store-secondary-text', nextTheme.secondary_text);
+    root.style.setProperty('--store-accent', nextTheme.accent);
+    root.style.setProperty('--store-bg', nextTheme.bg);
+    root.style.setProperty('--store-surface', nextTheme.surface);
+    root.style.setProperty('--store-text-main', nextTheme.text_main);
+    root.style.setProperty('--store-text-muted', nextTheme.text_muted);
+    root.style.setProperty('--store-price-text', nextTheme.price_text);
+    root.style.setProperty('--i10-primary', nextTheme.primary);
+    root.style.setProperty('--i10-secondary', nextTheme.secondary);
+    root.style.setProperty('--i10-accent', nextTheme.accent);
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', nextTheme.primary);
 
     // Visible categories
     const visRaw = cfg.VISIBLE_CATEGORIES || cfg.KATEGORI_AKTIF;
@@ -482,9 +509,9 @@
   function syncNavHighlight() {
     document.querySelectorAll('[data-nav-btn]').forEach((btn) => {
       const target = btn.getAttribute('data-nav-btn');
-      const isAct = target === state.view;
-      btn.classList.toggle('text-[#800000]', isAct);
-      btn.classList.toggle('text-slate-500', !isAct);
+      const isAct = target === state.view || (target === 'catalog' && state.view === 'detail');
+      btn.classList.toggle('store-nav-active', isAct);
+      btn.classList.toggle('store-nav-idle', !isAct);
     });
   }
 
@@ -495,9 +522,9 @@
   }
 
   function buildFallbackThumbHtml(iconCls, prodName) {
-    return `<div class="w-full h-full i10-grad flex flex-col items-center justify-center gap-1 text-[#FFD700] select-none p-2">` +
+    return `<div class="w-full h-full i10-grad flex flex-col items-center justify-center gap-1 select-none p-2" style="color:var(--store-accent)">` +
       `<i class="fas ${esc(iconCls || 'fa-store')} text-2xl sm:text-3xl opacity-95 drop-shadow"></i>` +
-      `<span class="px-2 py-0.5 rounded-md bg-black/25 border border-[#FFD700]/40 text-[10px] font-black tracking-wider">${esc(getInitials(prodName))}</span>` +
+      `<span class="px-2 py-0.5 rounded-md bg-black/25 border i10-gold-border text-[10px] font-black tracking-wider">${esc(getInitials(prodName))}</span>` +
     `</div>`;
   }
 
@@ -1550,45 +1577,45 @@
         <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#FFD700] text-[#000080] text-[10px] font-black">
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full store-badge-accent text-[10px] font-black">
                 <i class="fas fa-bolt"></i><span>RESMI EKOSISTEM USAHA MQ12</span>
               </span>
               ${tokoStatus !== 'BUKA' ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">TOKO ${esc(tokoStatus)}</span>` : ''}
             </div>
             <h2 class="text-sm sm:text-lg font-black leading-snug drop-shadow-xs">${esc(bannerMsg)}</h2>
-            <div class="text-[11px] text-amber-100/90 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span><i class="fas fa-clock text-[#FFD700] mr-1"></i>${esc(hoursMsg)}</span>
-              <span><i class="fas fa-shield-halved text-[#FFD700] mr-1"></i>Stok Realtime &amp; QRIS Dinamis</span>
+            <div class="text-[11px] opacity-90 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span><i class="fas fa-clock mr-1" style="color:var(--store-accent)"></i>${esc(hoursMsg)}</span>
+              <span><i class="fas fa-shield-halved mr-1" style="color:var(--store-accent)"></i>Stok Realtime &amp; QRIS Dinamis</span>
             </div>
           </div>
-          ${state.cart.length > 0 ? `<div class="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white/15 border border-[#FFD700]/60 text-[11px] font-extrabold text-[#FFD700] shrink-0">Keranjang Aktif: ${esc(state.cart[0].kategori)} (${state.cart.reduce((a, b) => a + b.qty, 0)} item)</div>` : ''}
+          ${state.cart.length > 0 ? `<div class="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white/15 border i10-gold-border text-[11px] font-extrabold shrink-0" style="color:var(--store-accent)">Keranjang Aktif: ${esc(state.cart[0].kategori)} (${state.cart.reduce((a, b) => a + b.qty, 0)} item)</div>` : ''}
         </div>
       </section>
 
       <!-- BAR IKON KATEGORI ALA MARKETPLACE & URUTKAN -->
-      <section class="bg-white rounded-xl p-3 shadow-sm border border-gray-100 space-y-2.5">
+      <section class="store-surface rounded-xl p-3 shadow-sm border border-black/5 space-y-2.5">
         <div class="flex items-center gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar">
           <button type="button" onclick="window.I10Store.setCategory('ALL')" class="flex flex-col items-center gap-1.5 min-w-[64px] cursor-pointer group">
-            <span class="w-11 h-11 rounded-2xl flex items-center justify-center text-sm shadow-xs transition-all ${state.activeCategory === 'ALL' ? 'i10-bg-primary text-[#FFD700] ring-2 ring-[#FFD700]' : 'bg-gray-100 text-slate-600 group-hover:bg-red-50 group-hover:text-[#800000]'}">
+            <span class="w-11 h-11 rounded-2xl flex items-center justify-center text-sm shadow-xs transition-all ${state.activeCategory === 'ALL' ? 'store-btn-primary border-2 i10-gold-border' : 'bg-black/5 store-text-muted'}">
               <i class="fas fa-border-all"></i>
             </span>
-            <span class="text-[11px] font-extrabold whitespace-nowrap ${state.activeCategory === 'ALL' ? 'text-[#800000]' : 'text-slate-600'}">Semua</span>
+            <span class="text-[11px] font-extrabold whitespace-nowrap ${state.activeCategory === 'ALL' ? 'i10-text-primary' : 'store-text-muted'}">Semua</span>
           </button>
           ${activeCats.map((c) => {
             const act = state.activeCategory === c.key;
             return `<button type="button" onclick="window.I10Store.setCategory('${esc(c.key)}')" class="flex flex-col items-center gap-1.5 min-w-[68px] cursor-pointer group">
-              <span class="w-11 h-11 rounded-2xl flex items-center justify-center text-sm shadow-xs transition-all ${act ? 'i10-bg-primary text-[#FFD700] ring-2 ring-[#FFD700]' : 'bg-gray-100 text-slate-600 group-hover:bg-red-50 group-hover:text-[#800000]'}">
+              <span class="w-11 h-11 rounded-2xl flex items-center justify-center text-sm shadow-xs transition-all ${act ? 'store-btn-primary border-2 i10-gold-border' : 'bg-black/5 store-text-muted'}">
                 <i class="fas ${c.icon}"></i>
               </span>
-              <span class="text-[11px] font-extrabold whitespace-nowrap ${act ? 'text-[#800000]' : 'text-slate-600'}">${esc(c.label)}</span>
+              <span class="text-[11px] font-extrabold whitespace-nowrap ${act ? 'i10-text-primary' : 'store-text-muted'}">${esc(c.label)}</span>
             </button>`;
           }).join('')}
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
-          <span class="text-[11px] font-bold text-slate-500">${filtered.length} produk tersedia</span>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/5">
+          <span class="text-[11px] font-bold store-text-muted">${filtered.length} produk tersedia</span>
           <div class="flex items-center gap-1.5">
-            <label for="catalog-sort-select" class="text-[11px] font-extrabold text-[#000080]">Urutkan:</label>
-            <select id="catalog-sort-select" onchange="window.I10Store.setSortBy(this.value)" class="px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200 text-[11px] font-extrabold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#800000]">
+            <label for="catalog-sort-select" class="text-[11px] font-extrabold i10-text-secondary">Urutkan:</label>
+            <select id="catalog-sort-select" onchange="window.I10Store.setSortBy(this.value)" class="px-2.5 py-1 rounded-lg store-surface border border-black/15 text-[11px] font-extrabold store-text-main focus:outline-none">
               <option value="recommended" ${state.sortBy === 'recommended' ? 'selected' : ''}>Paling Direkomendasikan</option>
               <option value="sold" ${state.sortBy === 'sold' ? 'selected' : ''}>Terlaris</option>
               <option value="price_asc" ${state.sortBy === 'price_asc' ? 'selected' : ''}>Harga Termurah</option>
@@ -1641,31 +1668,31 @@
               : '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-[#000080] text-[9px] font-extrabold border border-blue-100">Produk Baru</span>';
 
             return `
-              <article class="bg-white rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow overflow-hidden flex flex-col justify-between">
+              <article class="store-surface rounded-xl shadow-sm border border-black/5 hover:shadow-md transition-shadow overflow-hidden flex flex-col justify-between">
                 <div>
-                  <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="relative aspect-square bg-gray-100 overflow-hidden cursor-pointer">
+                  <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="relative aspect-square bg-black/5 overflow-hidden cursor-pointer">
                     ${p.foto_url
                       ? `<img src="${esc(p.foto_url)}" alt="${esc(p.nama_produk)}" data-fb-icon="${esc(catMeta.icon)}" data-fb-name="${esc(p.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" loading="lazy" />`
                       : buildFallbackThumbHtml(catMeta.icon, p.nama_produk)}
-                    <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-black bg-[#000080]/90 text-[#FFD700] shadow-xs">${esc(p.canonical_category)}</span>
+                    <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-black store-btn-secondary shadow-xs">${esc(p.canonical_category)}</span>
                   </div>
                   <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="p-2.5 space-y-1.5 cursor-pointer">
-                    <h3 class="text-xs font-bold text-slate-800 line-clamp-2 leading-snug min-h-[32px]">${esc(p.nama_produk)}</h3>
-                    <div class="text-sm font-black text-[#D97706]">${esc(rp(p.harga_mulai || firstVar.harga_jual))}</div>
+                    <h3 class="text-xs font-bold store-text-main line-clamp-2 leading-snug min-h-[32px]">${esc(p.nama_produk)}</h3>
+                    <div class="text-sm font-black store-price">${esc(rp(p.harga_mulai || firstVar.harga_jual))}</div>
                     <div class="flex flex-wrap items-center justify-between gap-1">
                       ${ratingBadgeHtml}
-                      <span class="text-[10px] font-semibold text-slate-500">${esc(soldLabel)}</span>
+                      <span class="text-[10px] font-semibold store-text-muted">${esc(soldLabel)}</span>
                     </div>
                     <div>${ctxBadgeHtml}</div>
                   </div>
                 </div>
                 <div class="px-2.5 pb-2.5 pt-1">
                   ${isVariantProduct ? `
-                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.openVariantSheet('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'bg-[#000080] hover:opacity-95 text-[#FFD700]' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
+                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.openVariantSheet('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'store-btn-secondary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
                       <i class="fas fa-sliders mr-1"></i>${totalLiveStok > 0 ? 'Pilih Varian' : 'Stok Habis'}
                     </button>
                   ` : `
-                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'i10-bg-primary hover:opacity-95 text-[#FFD700]' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
+                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'store-btn-primary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
                       <i class="fas fa-plus mr-1"></i>${totalLiveStok > 0 ? 'Keranjang' : 'Habis'}
                     </button>
                   `}
@@ -1719,28 +1746,28 @@
         </div>
 
         <!-- Kartu Utama Detail Produk -->
-        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden grid grid-cols-1 md:grid-cols-12">
-          <div class="md:col-span-5 bg-gray-100 relative aspect-square md:aspect-auto md:min-h-[340px]">
+        <section class="store-surface rounded-2xl shadow-sm border border-black/5 overflow-hidden grid grid-cols-1 md:grid-cols-12">
+          <div class="md:col-span-5 bg-black/5 relative aspect-square md:aspect-auto md:min-h-[340px]">
             ${thumbUrl
               ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(prod.nama_produk)}" data-fb-icon="${escapeHtml(catMeta.icon)}" data-fb-name="${escapeHtml(prod.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" />`
               : buildFallbackThumbHtml(catMeta.icon, prod.nama_produk)}
-            <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg text-[10px] font-black bg-[#000080]/90 text-[#FFD700] shadow">${escapeHtml(prod.canonical_category)}</span>
+            <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg text-[10px] font-black store-btn-secondary shadow">${escapeHtml(prod.canonical_category)}</span>
           </div>
 
           <div class="md:col-span-7 p-4 sm:p-6 flex flex-col justify-between space-y-4">
             <div class="space-y-3">
               <div>
-                <h1 class="text-base sm:text-xl font-black text-slate-900 leading-snug">${escapeHtml(prod.nama_produk)}</h1>
+                <h1 class="text-base sm:text-xl font-black store-text-main leading-snug">${escapeHtml(prod.nama_produk)}</h1>
                 <div class="flex flex-wrap items-center gap-2 mt-1.5">
                   ${ratingCount > 0
                     ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-extrabold text-amber-800">&#11088; ${ratingAvg.toFixed(1)} (${ratingCount})</span>`
-                    : '<span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-extrabold text-[#000080]">Produk Baru</span>'}
-                  <span class="text-xs font-bold text-slate-500">&bull; ${escapeHtml(soldLabel)}</span>
+                    : '<span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-extrabold i10-text-secondary">Produk Baru</span>'}
+                  <span class="text-xs font-bold store-text-muted">&bull; ${escapeHtml(soldLabel)}</span>
                 </div>
               </div>
 
-              <div class="rounded-xl p-3 bg-amber-50/70 border border-amber-200/80 flex flex-wrap items-baseline justify-between gap-2">
-                <div class="text-2xl font-black text-[#D97706]">${escapeHtml(rp(curVar.harga_jual || prod.harga_mulai))}</div>
+              <div class="rounded-xl p-3 bg-black/[0.03] border border-black/10 flex flex-wrap items-baseline justify-between gap-2">
+                <div class="text-2xl font-black store-price">${escapeHtml(rp(curVar.harga_jual || prod.harga_mulai))}</div>
                 <div id="detail-live-stock" class="text-xs font-extrabold ${liveStok > 0 ? 'text-emerald-700' : 'text-rose-600'}">
                   ${liveStok > 0 ? `Stok Live: ${liveStok}` : 'Stok Habis'}${prod.canonical_category === 'Fashion' ? ` &bull; ${Number(curVar.berat_gram || prod.berat_gram_default || 0)} gr` : ''}
                 </div>
@@ -1781,18 +1808,18 @@
         </section>
 
         <!-- TENTANG PRODUK INI (LIPATAN > 160 KARAKTER) -->
-        <section class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-gray-100 space-y-2">
-          <h2 class="text-sm font-black text-[#000080]"><i class="fas fa-circle-info text-[#800000] mr-1.5"></i>Tentang Produk Ini</h2>
-          <p class="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line ${isLongDesc && !state.detail.descExpanded ? 'line-clamp-3' : ''}">${escapeHtml(descText)}</p>
+        <section class="store-surface rounded-2xl p-4 sm:p-5 shadow-sm border border-black/5 space-y-2">
+          <h2 class="text-sm font-black i10-text-secondary"><i class="fas fa-circle-info i10-text-primary mr-1.5"></i>Tentang Produk Ini</h2>
+          <p class="text-xs sm:text-sm store-text-main leading-relaxed whitespace-pre-line ${isLongDesc && !state.detail.descExpanded ? 'line-clamp-3' : ''}">${escapeHtml(descText)}</p>
           ${isLongDesc ? `
-            <button type="button" onclick="window.I10Store.toggleDetailDesc()" class="text-xs font-extrabold text-[#800000] hover:underline cursor-pointer">
+            <button type="button" onclick="window.I10Store.toggleDetailDesc()" class="text-xs font-extrabold i10-text-primary hover:underline cursor-pointer">
               ${state.detail.descExpanded ? 'Sembunyikan Lainnya' : 'Tampilkan Lainnya'}
             </button>
           ` : ''}
         </section>
 
         <!-- RATING & ULASAN PEMBELI -->
-        <section id="detail-reviews-section" class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-gray-100 space-y-4">
+        <section id="detail-reviews-section" class="store-surface rounded-2xl p-4 sm:p-5 shadow-sm border border-black/5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
             <div>
               <h2 class="text-sm font-black text-[#000080]"><i class="fas fa-star text-[#FFD700] mr-1.5"></i>Rating &amp; Ulasan Pembeli</h2>
@@ -1843,7 +1870,7 @@
         <!-- REKOMENDASI {KATEGORI} LAINNYA -->
         ${sameCategoryRecs.length > 0 ? `
           <section class="space-y-2.5">
-            <h2 class="text-sm font-black text-[#000080]"><i class="fas fa-thumbs-up text-[#800000] mr-1.5"></i>Rekomendasi ${escapeHtml(prod.canonical_category)} Lainnya</h2>
+            <h2 class="text-sm font-black i10-text-secondary"><i class="fas fa-thumbs-up i10-text-primary mr-1.5"></i>Rekomendasi ${escapeHtml(prod.canonical_category)} Lainnya</h2>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-4">
               ${sameCategoryRecs.map((rpItem) => {
                 const rCatMeta = CATEGORIES_META.find((m) => m.key === rpItem.canonical_category) || CATEGORIES_META[2];
@@ -1851,18 +1878,18 @@
                 const rAvg = Number(rpItem.rating_avg) || 0;
                 const rSold = formatTerjualKategori(rpItem.canonical_category, rpItem.total_terjual);
                 return `
-                  <article onclick="window.I10Store.openProductDetail('${escapeHtml(rpItem.product_id)}')" class="bg-white rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow overflow-hidden cursor-pointer flex flex-col">
-                    <div class="relative aspect-square bg-gray-100 overflow-hidden">
+                  <article onclick="window.I10Store.openProductDetail('${escapeHtml(rpItem.product_id)}')" class="store-surface rounded-xl shadow-sm border border-black/5 hover:shadow-md transition-shadow overflow-hidden cursor-pointer flex flex-col">
+                    <div class="relative aspect-square bg-black/5 overflow-hidden">
                       ${rpItem.foto_url
                         ? `<img src="${escapeHtml(rpItem.foto_url)}" alt="${escapeHtml(rpItem.nama_produk)}" data-fb-icon="${escapeHtml(rCatMeta.icon)}" data-fb-name="${escapeHtml(rpItem.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" loading="lazy" />`
                         : buildFallbackThumbHtml(rCatMeta.icon, rpItem.nama_produk)}
                     </div>
                     <div class="p-2.5 space-y-1">
-                      <h3 class="text-xs font-bold text-slate-800 line-clamp-2 leading-snug min-h-[32px]">${escapeHtml(rpItem.nama_produk)}</h3>
-                      <div class="text-sm font-black text-[#D97706]">${escapeHtml(rp(rpItem.harga_mulai))}</div>
+                      <h3 class="text-xs font-bold store-text-main line-clamp-2 leading-snug min-h-[32px]">${escapeHtml(rpItem.nama_produk)}</h3>
+                      <div class="text-sm font-black store-price">${escapeHtml(rp(rpItem.harga_mulai))}</div>
                       <div class="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                        ${rCnt > 0 ? `<span class="font-extrabold text-amber-700">&#11088; ${rAvg.toFixed(1)} (${rCnt})</span>` : '<span class="px-1.5 py-0.5 rounded bg-blue-50 text-[#000080] text-[9px] font-extrabold">Produk Baru</span>'}
-                        <span class="text-slate-500 font-semibold">${escapeHtml(rSold)}</span>
+                        ${rCnt > 0 ? `<span class="font-extrabold text-amber-700">&#11088; ${rAvg.toFixed(1)} (${rCnt})</span>` : '<span class="px-1.5 py-0.5 rounded bg-blue-50 i10-text-secondary text-[9px] font-extrabold">Produk Baru</span>'}
+                        <span class="store-text-muted font-semibold">${escapeHtml(rSold)}</span>
                       </div>
                     </div>
                   </article>`;

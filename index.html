@@ -16,40 +16,60 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
     :root {
-      --i10-primary: #800000;
-      --i10-secondary: #000080;
-      --i10-accent: #FFD700;
+      --store-primary: #800000;
+      --store-primary-text: #FFD700;
+      --store-secondary: #000080;
+      --store-secondary-text: #FFFFFF;
+      --store-accent: #FFD700;
+      --store-bg: #F5F5F5;
+      --store-surface: #FFFFFF;
+      --store-text-main: #0F172A;
+      --store-text-muted: #64748B;
+      --store-price-text: #D97706;
+      --i10-primary: var(--store-primary);
+      --i10-secondary: var(--store-secondary);
+      --i10-accent: var(--store-accent);
     }
     body {
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: #F5F5F5;
-      color: #0f172a;
+      background-color: var(--store-bg);
+      color: var(--store-text-main);
       -webkit-tap-highlight-color: transparent;
     }
     .i10-grad {
-      background: linear-gradient(135deg, var(--i10-primary) 0%, var(--i10-secondary) 100%);
+      background: linear-gradient(135deg, var(--store-primary) 0%, var(--store-secondary) 100%);
     }
     .i10-header-bg {
-      background: var(--i10-primary);
+      background-color: var(--store-primary);
+      color: var(--store-primary-text);
     }
-    .i10-gold-border { border-color: var(--i10-accent); }
-    .i10-text-primary { color: var(--i10-primary); }
-    .i10-text-secondary { color: var(--i10-secondary); }
-    .i10-bg-primary { background-color: var(--i10-primary); }
-    .i10-bg-secondary { background-color: var(--i10-secondary); }
-    .i10-bg-accent { background-color: var(--i10-accent); }
+    .store-surface { background-color: var(--store-surface); color: var(--store-text-main); }
+    .store-text-main { color: var(--store-text-main); }
+    .store-text-muted { color: var(--store-text-muted); }
+    .store-price { color: var(--store-price-text); }
+    .store-btn-primary { background-color: var(--store-primary); color: var(--store-primary-text); }
+    .store-btn-secondary { background-color: var(--store-secondary); color: var(--store-secondary-text); }
+    .store-badge-accent { background-color: var(--store-accent); color: var(--store-secondary); }
+    .store-nav-active { color: var(--store-primary) !important; }
+    .store-nav-idle { color: var(--store-text-muted); }
+    .i10-gold-border { border-color: var(--store-accent); }
+    .i10-text-primary { color: var(--store-primary); }
+    .i10-text-secondary { color: var(--store-secondary); }
+    .i10-bg-primary { background-color: var(--store-primary); color: var(--store-primary-text); }
+    .i10-bg-secondary { background-color: var(--store-secondary); color: var(--store-secondary-text); }
+    .i10-bg-accent { background-color: var(--store-accent); color: var(--store-secondary); }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
 <body class="min-h-screen">
   <!-- STICKY MARKETPLACE HEADER -->
-  <header class="sticky top-0 z-40 i10-header-bg text-white shadow-md border-b-2 i10-gold-border">
+  <header class="sticky top-0 z-40 i10-header-bg shadow-md border-b-2 i10-gold-border">
     <div class="max-w-6xl mx-auto px-3 md:px-4 py-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2 md:gap-4">
         <!-- Brand / Logo -->
         <button type="button" onclick="window.I10Store.openView('catalog')" class="flex items-center gap-2.5 min-w-0 text-left cursor-pointer shrink-0">
-          <div class="w-9 h-9 rounded-xl bg-white/15 border border-[#FFD700]/80 flex items-center justify-center font-black text-sm text-[#FFD700] shadow-inner shrink-0">
+          <div class="w-9 h-9 rounded-xl bg-white/15 border i10-gold-border flex items-center justify-center font-black text-sm shadow-inner shrink-0" style="color:var(--store-accent)">
             I10
           </div>
           <div class="min-w-0">
@@ -57,8 +77,8 @@
               <h1 id="store-brand-name" class="text-sm sm:text-base font-black tracking-tight truncate max-w-[140px] sm:max-w-[200px]">I10 Store MQ12</h1>
               <span id="store-status-pill" class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-500/25 text-emerald-100 border border-emerald-300/40 shrink-0">BUKA</span>
             </div>
-            <div class="flex items-center gap-1.5 text-[10px] text-amber-100/85">
-              <span id="rtdb-status-dot" class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#FFD700] animate-pulse"></span>Live</span>
+            <div class="flex items-center gap-1.5 text-[10px] opacity-90">
+              <span id="rtdb-status-dot" class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full animate-pulse" style="background:var(--store-accent)"></span>Live</span>
               <span>&bull;</span>
               <span id="store-config-ver">v1</span>
             </div>
@@ -67,60 +87,60 @@
 
         <!-- Search Bar Desktop -->
         <div class="hidden md:block flex-1 max-w-xl relative">
-          <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-          <input type="search" id="header-search-desktop" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, kuliner, fashion, jasa, atau digital..." class="w-full pl-9 pr-4 py-2 rounded-xl bg-white text-slate-900 text-xs font-semibold shadow-inner focus:outline-none focus:ring-2 focus:ring-[#FFD700]" />
+          <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 store-text-muted text-xs"></i>
+          <input type="search" id="header-search-desktop" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, kuliner, fashion, jasa, atau digital..." class="w-full pl-9 pr-4 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
         </div>
 
         <!-- Action Buttons -->
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <span id="header-cart-cat-pill" class="hidden px-2 py-1 rounded-lg bg-[#000080] text-[#FFD700] border border-[#FFD700]/60 text-[10px] font-black whitespace-nowrap"></span>
+          <span id="header-cart-cat-pill" class="hidden px-2 py-1 rounded-lg store-btn-secondary border i10-gold-border text-[10px] font-black whitespace-nowrap"></span>
           <button type="button" onclick="window.I10Store.openView('track')" class="hidden md:flex px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold items-center gap-1.5 cursor-pointer relative">
-            <i class="fas fa-box text-[#FFD700]"></i><span>Pesanan</span>
-            <span id="desktop-active-orders-badge" class="hidden px-1.5 py-0.5 rounded-full bg-[#D97706] text-white text-[9px] font-black leading-none">0</span>
+            <i class="fas fa-box" style="color:var(--store-accent)"></i><span>Pesanan</span>
+            <span id="desktop-active-orders-badge" class="hidden px-1.5 py-0.5 rounded-full text-white text-[9px] font-black leading-none" style="background:var(--store-price-text)">0</span>
           </button>
           <button type="button" onclick="window.I10Store.openView('chat')" class="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer" title="Chat Toko">
-            <i class="fas fa-comments text-[#FFD700]"></i><span class="hidden sm:inline">Chat</span>
+            <i class="fas fa-comments" style="color:var(--store-accent)"></i><span class="hidden sm:inline">Chat</span>
           </button>
-          <button type="button" onclick="window.I10Store.openCartModal()" class="relative px-3 py-2 rounded-xl bg-[#FFD700] hover:bg-amber-300 text-[#000080] text-xs font-black shadow flex items-center gap-1.5 cursor-pointer">
+          <button type="button" onclick="window.I10Store.openCartModal()" class="relative px-3 py-2 rounded-xl store-badge-accent hover:opacity-95 text-xs font-black shadow flex items-center gap-1.5 cursor-pointer">
             <i class="fas fa-cart-shopping"></i>
             <span class="hidden sm:inline">Keranjang</span>
-            <span id="header-cart-badge" class="px-1.5 py-0.5 rounded-full bg-[#800000] text-[#FFD700] text-[10px] font-black leading-none">0</span>
+            <span id="header-cart-badge" class="px-1.5 py-0.5 rounded-full store-btn-primary text-[10px] font-black leading-none">0</span>
           </button>
         </div>
       </div>
 
       <!-- Search Bar Mobile -->
       <div class="md:hidden relative">
-        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-        <input type="search" id="header-search-mobile" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, F&B, fashion, jasa..." class="w-full pl-8 pr-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-semibold shadow-inner focus:outline-none focus:ring-2 focus:ring-[#FFD700]" />
+        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 store-text-muted text-xs"></i>
+        <input type="search" id="header-search-mobile" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, F&B, fashion, jasa..." class="w-full pl-8 pr-3 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
       </div>
     </div>
   </header>
 
   <!-- MAIN CONTENT (Safe Padding pb-24 md:pb-10) -->
   <main id="store-main" class="max-w-6xl mx-auto px-3 md:px-4 pt-3 pb-24 md:pb-10 space-y-4">
-    <div class="py-16 text-center text-slate-400 text-sm font-bold">
-      <i class="fas fa-spinner fa-spin text-2xl text-[#800000] mb-2"></i>
+    <div class="py-16 text-center store-text-muted text-sm font-bold">
+      <i class="fas fa-spinner fa-spin text-2xl i10-text-primary mb-2"></i>
       <div>Memuat etalase realtime I10 Store...</div>
     </div>
   </main>
 
   <!-- STICKY BOTTOM NAVIGATION (MOBILE ONLY) -->
-  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-gray-200 shadow-[0_-4px_18px_rgba(0,0,0,0.08)]">
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 store-surface border-t border-black/10 shadow-[0_-4px_18px_rgba(0,0,0,0.08)]">
     <div class="grid grid-cols-4 h-16">
-      <button type="button" onclick="window.I10Store.openView('catalog')" data-nav-btn="catalog" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-[#800000]">
+      <button type="button" onclick="window.I10Store.openView('catalog')" data-nav-btn="catalog" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-active">
         <i class="fas fa-house text-base"></i><span>Beranda</span>
       </button>
-      <button type="button" onclick="window.I10Store.openView('track')" data-nav-btn="track" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-500">
+      <button type="button" onclick="window.I10Store.openView('track')" data-nav-btn="track" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-idle">
         <i class="fas fa-box text-base"></i><span>Lacak Pesanan</span>
-        <span id="mobile-active-orders-badge" class="hidden absolute top-1.5 right-4 px-1.5 py-0.5 rounded-full bg-[#D97706] text-white text-[9px] font-black leading-none">0</span>
+        <span id="mobile-active-orders-badge" class="hidden absolute top-1.5 right-4 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black leading-none" style="background:var(--store-price-text)">0</span>
       </button>
-      <button type="button" onclick="window.I10Store.openView('chat')" data-nav-btn="chat" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-500">
+      <button type="button" onclick="window.I10Store.openView('chat')" data-nav-btn="chat" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-idle">
         <i class="fas fa-comments text-base"></i><span>Chat Toko</span>
       </button>
-      <button type="button" onclick="window.I10Store.openCartModal()" data-nav-btn="cart" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold text-slate-500">
+      <button type="button" onclick="window.I10Store.openCartModal()" data-nav-btn="cart" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-idle">
         <i class="fas fa-cart-shopping text-base"></i><span>Keranjang</span>
-        <span id="mobile-cart-badge" class="absolute top-1.5 right-4 px-1.5 py-0.5 rounded-full bg-[#800000] text-[#FFD700] text-[9px] font-black leading-none">0</span>
+        <span id="mobile-cart-badge" class="absolute top-1.5 right-4 px-1.5 py-0.5 rounded-full store-btn-primary text-[9px] font-black leading-none">0</span>
       </button>
     </div>
   </nav>
