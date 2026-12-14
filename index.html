@@ -26,6 +26,7 @@
       --store-text-main: #0F172A;
       --store-text-muted: #64748B;
       --store-price-text: #D97706;
+      --store-header-h: 64px;
       --i10-primary: var(--store-primary);
       --i10-secondary: var(--store-secondary);
       --i10-accent: var(--store-accent);
@@ -64,7 +65,7 @@
 </head>
 <body class="min-h-screen">
   <!-- STICKY MARKETPLACE HEADER -->
-  <header class="sticky top-0 z-40 i10-header-bg shadow-md border-b-2 i10-gold-border">
+  <header id="store-sticky-header" class="sticky top-0 z-40 i10-header-bg shadow-md border-b-2 i10-gold-border">
     <div class="max-w-6xl mx-auto px-3 md:px-4 py-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2 md:gap-4">
         <!-- Brand / Logo -->
@@ -88,7 +89,7 @@
         <!-- Search Bar Desktop -->
         <div class="hidden md:block flex-1 max-w-xl relative">
           <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 store-text-muted text-xs"></i>
-          <input type="search" id="header-search-desktop" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, kuliner, fashion, jasa, atau digital..." class="w-full pl-9 pr-4 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
+          <input type="search" id="header-search-desktop" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, makanan, fashion, jasa, atau digital..." class="w-full pl-9 pr-4 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
         </div>
 
         <!-- Action Buttons -->
@@ -112,7 +113,7 @@
       <!-- Search Bar Mobile -->
       <div class="md:hidden relative">
         <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 store-text-muted text-xs"></i>
-        <input type="search" id="header-search-mobile" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, F&B, fashion, jasa..." class="w-full pl-8 pr-3 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
+        <input type="search" id="header-search-mobile" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, makanan, fashion, jasa..." class="w-full pl-8 pr-3 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
       </div>
     </div>
   </header>
