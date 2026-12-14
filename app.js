@@ -42,8 +42,9 @@
   const ORDER_STEPS = ['Menunggu Bayar', 'Menunggu Verifikasi', 'Diproses', 'Dikirim/Siap', 'Selesai'];
 
   const state = {
-    view: 'catalog', // catalog | track | chat
+    view: 'catalog', // catalog | detail | track | chat
     activeCategory: 'ALL',
+    sortBy: 'recommended', // recommended | sold | price_asc | price_desc
     searchQuery: '',
     fbConnected: false,
     config: {},
@@ -74,6 +75,18 @@
     trackedOrderLiveRef: null,
     trackStatusTab: 'ALL',
     variantSheet: { productId: '', skuId: '', qty: 1 },
+    detail: {
+      productId: '',
+      skuId: '',
+      qty: 1,
+      note: '',
+      descExpanded: false,
+      reviewOrderOrWa: '',
+      reviewName: '',
+      reviewRating: 5,
+      reviewComment: '',
+      reviewSubmitting: false
+    },
     countdownTimer: null,
     chatCategory: 'F&B',
     chatMessages: [],
@@ -91,10 +104,33 @@
   function lsSet(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
   }
-  function esc(str) {
+  function escapeHtml(str) {
     return String(str == null ? '' : str)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
+  function esc(str) {
+    return escapeHtml(str);
+  }
+  function formatTerjualKategori(kat, qty) {
+    const q = Math.max(0, Math.floor(Number(qty) || 0));
+    const low = String(kat || '').trim().toLowerCase();
+    if (low === 'f&b' || low === 'fnb' || low.indexOf('kuliner') !== -1 || low.indexOf('makan') !== -1) {
+      return `Terjual ${q} porsi`;
+    }
+    if (low.indexOf('jasa') !== -1 || low.indexOf('service') !== -1 || low.indexOf('layanan') !== -1) {
+      return `Dipesan ${q} kali`;
+    }
+    if (low.indexOf('digital') !== -1 || low.indexOf('ppob') !== -1) {
+      return `Terjual ${q} lisensi`;
+    }
+    return `Terjual ${q} pcs`;
+  }
+  global.escapeHtml = escapeHtml;
+  global.formatTerjualKategori = formatTerjualKategori;
   function formatRupiah(n) {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Math.round(Number(n) || 0));
   }
@@ -370,6 +406,11 @@
         state.products = prods.map((p) => ({
           ...p,
           canonical_category: canonicalCategory(p.kategori),
+          total_terjual: Math.max(0, Number(p.total_terjual) || 0),
+          rating_avg: Number(p.rating_avg) || 0,
+          rating_count: Math.max(0, Number(p.rating_count) || 0),
+          skor_rekomendasi: Number(p.skor_rekomendasi) || 0,
+          recent_reviews: Array.isArray(p.recent_reviews) ? p.recent_reviews : Object.values(p.recent_reviews || {}),
           variants: Array.isArray(p.variants) ? p.variants : Object.values(p.variants || {})
         }));
         renderMain();
@@ -381,7 +422,13 @@
             if (res.data.config) applyConfigToTheme(res.data.config);
             state.products = (res.data.products || []).map((p) => ({
               ...p,
-              canonical_category: canonicalCategory(p.kategori)
+              canonical_category: canonicalCategory(p.kategori),
+              total_terjual: Math.max(0, Number(p.total_terjual) || 0),
+              rating_avg: Number(p.rating_avg) || 0,
+              rating_count: Math.max(0, Number(p.rating_count) || 0),
+              skor_rekomendasi: Number(p.skor_rekomendasi) || 0,
+              recent_reviews: Array.isArray(p.recent_reviews) ? p.recent_reviews : [],
+              variants: Array.isArray(p.variants) ? p.variants : []
             }));
           }
         } catch (e) {}
@@ -541,6 +588,131 @@
       if (after === before) break; // blocked by 1 CO rule or max stock
     }
     closeModal();
+  }
+
+  /* ==================== DETAIL PRODUK, ULASAN & REKOMENDASI ==================== */
+
+  function openProductDetail(productId, opts) {
+    const prod = state.products.find((p) => p.product_id === productId);
+    if (!prod) {
+      showToast('Produk tidak ditemukan di katalog aktif.', 'warning');
+      return;
+    }
+    const o = opts || {};
+    const variants = prod.variants || [];
+    const defaultSku = state.selectedVariantByProd[productId] || (variants[0] && variants[0].sku_id) || '';
+    state.view = 'detail';
+    state.detail = {
+      productId: prod.product_id,
+      skuId: defaultSku,
+      qty: 1,
+      note: '',
+      descExpanded: false,
+      reviewOrderOrWa: o.orderId || state.profile.wa || '',
+      reviewName: state.profile.nama || '',
+      reviewRating: 5,
+      reviewComment: '',
+      reviewSubmitting: false
+    };
+    renderMain();
+
+    // Reset scrollTop = 0 saat berpindah produk; atau scroll ke bagian ulasan bila dari tombol Beri Ulasan
+    const scrollContainer = document.scrollingElement || document.documentElement;
+    if (scrollContainer) scrollContainer.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (typeof global.scrollTo === 'function') global.scrollTo(0, 0);
+
+    if (o.focusReview) {
+      setTimeout(() => {
+        const revEl = document.getElementById('detail-reviews-section');
+        if (revEl && typeof revEl.scrollIntoView === 'function') {
+          revEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 60);
+    }
+  }
+
+  function openReviewFromOrder(productId, orderId) {
+    const pid = String(productId || '').trim();
+    const oid = String(orderId || '').trim();
+    if (!pid) {
+      showToast('Produk tidak ditemukan pada rincian pesanan.', 'warning');
+      return;
+    }
+    openProductDetail(pid, { orderId: oid, focusReview: true });
+  }
+
+  function addDetailToCart() {
+    const { productId, skuId, qty, note } = state.detail;
+    if (!productId) return;
+    if (skuId) state.selectedVariantByProd[productId] = skuId;
+    if (note && note.trim()) {
+      state.checkout.catatan = state.checkout.catatan
+        ? (state.checkout.catatan.indexOf(note.trim()) === -1 ? state.checkout.catatan + ' | ' + note.trim() : state.checkout.catatan)
+        : note.trim();
+    }
+    const count = Math.max(1, Number(qty) || 1);
+    for (let i = 0; i < count; i++) {
+      const before = state.cart.reduce((a, b) => a + b.qty, 0);
+      addToCart(productId);
+      const after = state.cart.reduce((a, b) => a + b.qty, 0);
+      if (after === before) break;
+    }
+  }
+
+  async function submitProductReview(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (state.detail.reviewSubmitting || !state.detail.productId) return;
+
+    const orderOrWa = String(((document.getElementById('rev-order-wa') || {}).value) || state.detail.reviewOrderOrWa || '').trim();
+    const nama = String(((document.getElementById('rev-name') || {}).value) || state.detail.reviewName || '').trim();
+    const komentar = String(((document.getElementById('rev-comment') || {}).value) || state.detail.reviewComment || '').trim();
+    const rating = Math.max(1, Math.min(5, Math.round(Number(state.detail.reviewRating) || 5)));
+
+    state.detail.reviewOrderOrWa = orderOrWa;
+    state.detail.reviewName = nama;
+    state.detail.reviewComment = komentar;
+
+    if (!orderOrWa) {
+      showToast('Masukkan ID Order atau Nomor WhatsApp pembelian Anda.', 'warning');
+      return;
+    }
+
+    state.detail.reviewSubmitting = true;
+    renderMain();
+
+    try {
+      const res = await apiPost({
+        action: 'submitProductReview',
+        id_produk: state.detail.productId,
+        order_or_wa: orderOrWa,
+        nama_pembeli: nama,
+        rating: rating,
+        komentar: komentar
+      });
+
+      // Optimistic update jika Firebase belum mendorong snapshot baru
+      const prod = state.products.find((p) => p.product_id === state.detail.productId);
+      if (prod && res.review) {
+        prod.recent_reviews = [res.review, ...(prod.recent_reviews || [])].slice(0, 10);
+        if (res.product_stats) {
+          prod.total_terjual = res.product_stats.total_terjual;
+          prod.rating_avg = res.product_stats.rating_avg;
+          prod.rating_count = res.product_stats.rating_count;
+          prod.skor_rekomendasi = res.product_stats.skor_rekomendasi;
+        }
+      }
+
+      state.detail.reviewComment = '';
+      state.detail.reviewRating = 5;
+      state.detail.reviewSubmitting = false;
+      showToast('Terima kasih! Ulasan Anda berhasil disimpan & ditampilkan.', 'success');
+      renderMain();
+    } catch (e) {
+      state.detail.reviewSubmitting = false;
+      showToast(e.message || 'Gagal mengirim ulasan.', 'error');
+      renderMain();
+    }
   }
 
   function selectVariant(productId, skuId) {
@@ -1359,6 +1531,11 @@
       if (state.activeCategory !== 'ALL' && p.canonical_category !== state.activeCategory) return false;
       if (q && !(String(p.nama_produk || '').toLowerCase().includes(q) || String(p.deskripsi || '').toLowerCase().includes(q))) return false;
       return true;
+    }).slice().sort((a, b) => {
+      if (state.sortBy === 'sold') return (Number(b.total_terjual) || 0) - (Number(a.total_terjual) || 0);
+      if (state.sortBy === 'price_asc') return (Number(a.harga_mulai) || 0) - (Number(b.harga_mulai) || 0);
+      if (state.sortBy === 'price_desc') return (Number(b.harga_mulai) || 0) - (Number(a.harga_mulai) || 0);
+      return (Number(b.skor_rekomendasi) || 0) - (Number(a.skor_rekomendasi) || 0);
     });
 
     const bannerMsg = state.config.ANNOUNCEMENT_BANNER || 'Belanja mudah & berkah di Ekosistem Usaha MQ12!';
@@ -1388,8 +1565,8 @@
         </div>
       </section>
 
-      <!-- BAR IKON KATEGORI ALA MARKETPLACE -->
-      <section class="bg-white rounded-xl p-3 shadow-sm border border-gray-100">
+      <!-- BAR IKON KATEGORI ALA MARKETPLACE & URUTKAN -->
+      <section class="bg-white rounded-xl p-3 shadow-sm border border-gray-100 space-y-2.5">
         <div class="flex items-center gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar">
           <button type="button" onclick="window.I10Store.setCategory('ALL')" class="flex flex-col items-center gap-1.5 min-w-[64px] cursor-pointer group">
             <span class="w-11 h-11 rounded-2xl flex items-center justify-center text-sm shadow-xs transition-all ${state.activeCategory === 'ALL' ? 'i10-bg-primary text-[#FFD700] ring-2 ring-[#FFD700]' : 'bg-gray-100 text-slate-600 group-hover:bg-red-50 group-hover:text-[#800000]'}">
@@ -1406,6 +1583,18 @@
               <span class="text-[11px] font-extrabold whitespace-nowrap ${act ? 'text-[#800000]' : 'text-slate-600'}">${esc(c.label)}</span>
             </button>`;
           }).join('')}
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+          <span class="text-[11px] font-bold text-slate-500">${filtered.length} produk tersedia</span>
+          <div class="flex items-center gap-1.5">
+            <label for="catalog-sort-select" class="text-[11px] font-extrabold text-[#000080]">Urutkan:</label>
+            <select id="catalog-sort-select" onchange="window.I10Store.setSortBy(this.value)" class="px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200 text-[11px] font-extrabold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#800000]">
+              <option value="recommended" ${state.sortBy === 'recommended' ? 'selected' : ''}>Paling Direkomendasikan</option>
+              <option value="sold" ${state.sortBy === 'sold' ? 'selected' : ''}>Terlaris</option>
+              <option value="price_asc" ${state.sortBy === 'price_asc' ? 'selected' : ''}>Harga Termurah</option>
+              <option value="price_desc" ${state.sortBy === 'price_desc' ? 'selected' : ''}>Harga Termahal</option>
+            </select>
+          </div>
         </div>
       </section>
 
@@ -1444,18 +1633,29 @@
               ctxBadgeHtml = '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-amber-50 text-[#D97706] border border-amber-200">Instan &bull; Gratis Ongkir</span>';
             }
 
+            const ratingCount = Math.max(0, Number(p.rating_count) || 0);
+            const ratingAvg = Number(p.rating_avg) || 0;
+            const soldLabel = formatTerjualKategori(p.canonical_category, p.total_terjual);
+            const ratingBadgeHtml = ratingCount > 0
+              ? `<span class="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-amber-700">&#11088; ${ratingAvg.toFixed(1)} <span class="text-slate-400 font-bold">(${ratingCount})</span></span>`
+              : '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-[#000080] text-[9px] font-extrabold border border-blue-100">Produk Baru</span>';
+
             return `
               <article class="bg-white rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow overflow-hidden flex flex-col justify-between">
                 <div>
-                  <div class="relative aspect-square bg-gray-100 overflow-hidden">
+                  <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="relative aspect-square bg-gray-100 overflow-hidden cursor-pointer">
                     ${p.foto_url
                       ? `<img src="${esc(p.foto_url)}" alt="${esc(p.nama_produk)}" data-fb-icon="${esc(catMeta.icon)}" data-fb-name="${esc(p.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" loading="lazy" />`
                       : buildFallbackThumbHtml(catMeta.icon, p.nama_produk)}
                     <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-black bg-[#000080]/90 text-[#FFD700] shadow-xs">${esc(p.canonical_category)}</span>
                   </div>
-                  <div class="p-2.5 space-y-1.5">
+                  <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="p-2.5 space-y-1.5 cursor-pointer">
                     <h3 class="text-xs font-bold text-slate-800 line-clamp-2 leading-snug min-h-[32px]">${esc(p.nama_produk)}</h3>
                     <div class="text-sm font-black text-[#D97706]">${esc(rp(p.harga_mulai || firstVar.harga_jual))}</div>
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                      ${ratingBadgeHtml}
+                      <span class="text-[10px] font-semibold text-slate-500">${esc(soldLabel)}</span>
+                    </div>
                     <div>${ctxBadgeHtml}</div>
                   </div>
                 </div>
@@ -1474,6 +1674,203 @@
           }).join('')}
         </div>
       `}
+    `;
+  }
+
+  function renderProductDetailView() {
+    const prod = state.products.find((p) => p.product_id === state.detail.productId);
+    if (!prod) {
+      return `<div class="bg-white rounded-xl p-8 text-center shadow-sm border border-gray-100 space-y-3">
+        <div class="text-sm font-extrabold text-slate-700">Produk tidak ditemukan.</div>
+        <button type="button" onclick="window.I10Store.openView('catalog')" class="px-4 py-2 rounded-xl i10-bg-primary text-[#FFD700] text-xs font-black cursor-pointer">&larr; Kembali ke Katalog</button>
+      </div>`;
+    }
+
+    const variants = prod.variants || [];
+    const curVar = variants.find((v) => v.sku_id === state.detail.skuId) || variants[0] || {
+      sku_id: '', nama_varian: 'Reguler', harga_jual: prod.harga_mulai || 0, stok_tersedia: 0, berat_gram: prod.berat_gram_default || 0
+    };
+    const liveStok = getLiveStock(curVar.sku_id, curVar.stok_tersedia);
+    const catMeta = CATEGORIES_META.find((m) => m.key === prod.canonical_category) || CATEGORIES_META[2];
+    const thumbUrl = curVar.foto_varian_url || prod.foto_url || '';
+    const isVariantProduct = prod.canonical_category === 'Fashion' || variants.length > 1;
+    const ratingCount = Math.max(0, Number(prod.rating_count) || 0);
+    const ratingAvg = Number(prod.rating_avg) || 0;
+    const soldLabel = formatTerjualKategori(prod.canonical_category, prod.total_terjual);
+    const descText = String(prod.deskripsi || '').trim() || 'Produk resmi berkualitas dari Ekosistem Usaha MQ12.';
+    const isLongDesc = descText.length > 160;
+    const reviews = Array.isArray(prod.recent_reviews) ? prod.recent_reviews : [];
+
+    // Rekomendasi kategori yang sama (aktif, selain produk ini, urut skor_rekomendasi tertinggi)
+    const sameCategoryRecs = state.products
+      .filter((p) => p.product_id !== prod.product_id && p.canonical_category === prod.canonical_category && state.visibleCategories[p.canonical_category] !== false)
+      .slice()
+      .sort((a, b) => (Number(b.skor_rekomendasi) || 0) - (Number(a.skor_rekomendasi) || 0))
+      .slice(0, 8);
+
+    return `
+      <div class="space-y-4">
+        <!-- Breadcrumb / Back -->
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" onclick="window.I10Store.openView('catalog')" class="px-3 py-1.5 rounded-xl bg-white border border-gray-200 hover:bg-gray-50 text-xs font-extrabold text-[#000080] shadow-xs cursor-pointer">
+            <i class="fas fa-arrow-left mr-1"></i>Kembali ke Katalog
+          </button>
+          <span class="px-2.5 py-1 rounded-lg bg-[#000080]/10 text-[#000080] text-[11px] font-black">${escapeHtml(prod.canonical_category)}</span>
+        </div>
+
+        <!-- Kartu Utama Detail Produk -->
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden grid grid-cols-1 md:grid-cols-12">
+          <div class="md:col-span-5 bg-gray-100 relative aspect-square md:aspect-auto md:min-h-[340px]">
+            ${thumbUrl
+              ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(prod.nama_produk)}" data-fb-icon="${escapeHtml(catMeta.icon)}" data-fb-name="${escapeHtml(prod.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" />`
+              : buildFallbackThumbHtml(catMeta.icon, prod.nama_produk)}
+            <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg text-[10px] font-black bg-[#000080]/90 text-[#FFD700] shadow">${escapeHtml(prod.canonical_category)}</span>
+          </div>
+
+          <div class="md:col-span-7 p-4 sm:p-6 flex flex-col justify-between space-y-4">
+            <div class="space-y-3">
+              <div>
+                <h1 class="text-base sm:text-xl font-black text-slate-900 leading-snug">${escapeHtml(prod.nama_produk)}</h1>
+                <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                  ${ratingCount > 0
+                    ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-xs font-extrabold text-amber-800">&#11088; ${ratingAvg.toFixed(1)} (${ratingCount})</span>`
+                    : '<span class="inline-flex items-center px-2 py-0.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-extrabold text-[#000080]">Produk Baru</span>'}
+                  <span class="text-xs font-bold text-slate-500">&bull; ${escapeHtml(soldLabel)}</span>
+                </div>
+              </div>
+
+              <div class="rounded-xl p-3 bg-amber-50/70 border border-amber-200/80 flex flex-wrap items-baseline justify-between gap-2">
+                <div class="text-2xl font-black text-[#D97706]">${escapeHtml(rp(curVar.harga_jual || prod.harga_mulai))}</div>
+                <div id="detail-live-stock" class="text-xs font-extrabold ${liveStok > 0 ? 'text-emerald-700' : 'text-rose-600'}">
+                  ${liveStok > 0 ? `Stok Live: ${liveStok}` : 'Stok Habis'}${prod.canonical_category === 'Fashion' ? ` &bull; ${Number(curVar.berat_gram || prod.berat_gram_default || 0)} gr` : ''}
+                </div>
+              </div>
+
+              ${isVariantProduct ? `
+                <div class="space-y-1.5">
+                  <div class="text-xs font-extrabold text-[#000080]">Pilih Varian (Ukuran / Warna)</div>
+                  <div class="flex flex-wrap gap-2">
+                    ${variants.map((v) => {
+                      const vs = getLiveStock(v.sku_id, v.stok_tersedia);
+                      const act = v.sku_id === curVar.sku_id;
+                      return `<button type="button" ${vs <= 0 ? 'disabled' : ''} onclick="window.I10Store.selectDetailVariant('${escapeHtml(v.sku_id)}')" class="px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${act ? 'bg-[#800000] text-[#FFD700] border-[#800000]' : 'bg-white text-slate-700 border-gray-200 hover:border-[#800000]'} ${vs <= 0 ? 'opacity-40 line-through cursor-not-allowed' : ''}">
+                        ${escapeHtml(v.nama_varian)} <span class="text-[10px] opacity-80">(${vs})</span>
+                      </button>`;
+                    }).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-gray-50 border border-gray-200">
+                  <span class="text-xs font-extrabold text-slate-700">Jumlah</span>
+                  <div class="flex items-center gap-2">
+                    <button type="button" onclick="window.I10Store.stepDetailQty(-1)" class="w-8 h-8 rounded-lg bg-white border border-gray-300 font-black cursor-pointer">-</button>
+                    <span class="w-8 text-center text-sm font-black">${state.detail.qty}</span>
+                    <button type="button" onclick="window.I10Store.stepDetailQty(1)" class="w-8 h-8 rounded-lg i10-bg-primary text-[#FFD700] font-black cursor-pointer">+</button>
+                  </div>
+                </div>
+                <input type="text" id="detail-item-note" value="${escapeHtml(state.detail.note)}" oninput="window.I10Store.setDetailNote(this.value)" placeholder="Catatan pesanan (opsional)..." class="px-3 py-2 rounded-xl bg-gray-50 border border-gray-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#800000]" />
+              </div>
+            </div>
+
+            <button type="button" ${liveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addDetailToCart()" class="w-full py-3 rounded-xl i10-bg-primary hover:opacity-95 text-[#FFD700] text-xs sm:text-sm font-black border border-[#FFD700] shadow cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:border-gray-200">
+              <i class="fas fa-cart-plus mr-1.5"></i>${liveStok > 0 ? `+ Masukkan Keranjang (${escapeHtml(rp((Number(curVar.harga_jual || prod.harga_mulai) || 0) * state.detail.qty))})` : 'Stok Sedang Habis'}
+            </button>
+          </div>
+        </section>
+
+        <!-- TENTANG PRODUK INI (LIPATAN > 160 KARAKTER) -->
+        <section class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-gray-100 space-y-2">
+          <h2 class="text-sm font-black text-[#000080]"><i class="fas fa-circle-info text-[#800000] mr-1.5"></i>Tentang Produk Ini</h2>
+          <p class="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line ${isLongDesc && !state.detail.descExpanded ? 'line-clamp-3' : ''}">${escapeHtml(descText)}</p>
+          ${isLongDesc ? `
+            <button type="button" onclick="window.I10Store.toggleDetailDesc()" class="text-xs font-extrabold text-[#800000] hover:underline cursor-pointer">
+              ${state.detail.descExpanded ? 'Sembunyikan Lainnya' : 'Tampilkan Lainnya'}
+            </button>
+          ` : ''}
+        </section>
+
+        <!-- RATING & ULASAN PEMBELI -->
+        <section id="detail-reviews-section" class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-gray-100 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-100">
+            <div>
+              <h2 class="text-sm font-black text-[#000080]"><i class="fas fa-star text-[#FFD700] mr-1.5"></i>Rating &amp; Ulasan Pembeli</h2>
+              <div class="text-xs text-slate-500 mt-0.5">
+                ${ratingCount > 0 ? `Rata-rata <strong class="text-amber-700">&#11088; ${ratingAvg.toFixed(1)}</strong> dari <strong>${ratingCount}</strong> ulasan terverifikasi` : 'Belum ada ulasan — jadilah pembeli pertama yang mengulas!'}
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-extrabold text-emerald-800"><i class="fas fa-check-circle mr-1"></i>Pembeli Terverifikasi</span>
+          </div>
+
+          <!-- Form Kirim Ulasan (1-5 Bintang) -->
+          <form onsubmit="window.I10Store.submitProductReview(event)" class="rounded-xl p-3.5 bg-gray-50 border border-gray-200 space-y-3">
+            <div class="text-xs font-black text-[#000080]">Tulis Ulasan Anda (Khusus Pesanan Selesai)</div>
+            <div class="flex items-center gap-1.5">
+              ${[1, 2, 3, 4, 5].map((star) => `
+                <button type="button" onclick="window.I10Store.setReviewRating(${star})" class="text-xl leading-none cursor-pointer transition-transform hover:scale-110 ${star <= state.detail.reviewRating ? 'text-[#D97706]' : 'text-gray-300'}" aria-label="Bintang ${star}">&#9733;</button>
+              `).join('')}
+              <span class="ml-1.5 text-xs font-extrabold text-slate-700">${state.detail.reviewRating} / 5 Bintang</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input type="text" id="rev-order-wa" required value="${escapeHtml(state.detail.reviewOrderOrWa)}" oninput="window.I10Store.setReviewField('reviewOrderOrWa', this.value)" placeholder="ID Order / No. WA Pembelian *" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#800000]" />
+              <input type="text" id="rev-name" value="${escapeHtml(state.detail.reviewName)}" oninput="window.I10Store.setReviewField('reviewName', this.value)" placeholder="Nama Anda (opsional)" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#800000]" />
+            </div>
+            <textarea id="rev-comment" rows="2" oninput="window.I10Store.setReviewField('reviewComment', this.value)" placeholder="Bagikan pengalaman kualitas produk/layanan ini..." class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#800000]">${escapeHtml(state.detail.reviewComment)}</textarea>
+            <button type="submit" ${state.detail.reviewSubmitting ? 'disabled' : ''} class="px-5 py-2 rounded-xl i10-bg-primary text-[#FFD700] text-xs font-black border border-[#FFD700] shadow-xs cursor-pointer disabled:opacity-50">
+              <i class="fas ${state.detail.reviewSubmitting ? 'fa-spinner fa-spin' : 'fa-paper-plane'} mr-1"></i>${state.detail.reviewSubmitting ? 'Mengirim Ulasan...' : 'Kirim Ulasan'}
+            </button>
+          </form>
+
+          <!-- Daftar Ulasan Terbaru -->
+          <div class="space-y-2.5">
+            ${reviews.length === 0 ? '<div class="text-xs text-slate-400 text-center py-4">Belum ada ulasan ditampilkan untuk produk ini.</div>' : reviews.map((rv) => `
+              <div class="p-3 rounded-xl bg-white border border-gray-100 shadow-2xs space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-1">
+                  <div class="text-xs font-extrabold text-slate-900">
+                    ${escapeHtml(rv.nama_pembeli || 'Pembeli')}
+                    ${rv.no_wa_masked ? `<span class="text-[10px] font-mono text-slate-400 font-semibold ml-1">(${escapeHtml(rv.no_wa_masked)})</span>` : ''}
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-semibold">${escapeHtml(rv.tanggal_wib || '')}</div>
+                </div>
+                <div class="text-xs text-[#D97706] font-black">${'&#9733;'.repeat(Math.max(1, Math.min(5, Math.round(Number(rv.rating) || 5))))} <span class="text-slate-500 text-[10px]">(${Number(rv.rating) || 5}/5)</span></div>
+                ${rv.komentar ? `<p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(rv.komentar)}</p>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </section>
+
+        <!-- REKOMENDASI {KATEGORI} LAINNYA -->
+        ${sameCategoryRecs.length > 0 ? `
+          <section class="space-y-2.5">
+            <h2 class="text-sm font-black text-[#000080]"><i class="fas fa-thumbs-up text-[#800000] mr-1.5"></i>Rekomendasi ${escapeHtml(prod.canonical_category)} Lainnya</h2>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-4">
+              ${sameCategoryRecs.map((rpItem) => {
+                const rCatMeta = CATEGORIES_META.find((m) => m.key === rpItem.canonical_category) || CATEGORIES_META[2];
+                const rCnt = Math.max(0, Number(rpItem.rating_count) || 0);
+                const rAvg = Number(rpItem.rating_avg) || 0;
+                const rSold = formatTerjualKategori(rpItem.canonical_category, rpItem.total_terjual);
+                return `
+                  <article onclick="window.I10Store.openProductDetail('${escapeHtml(rpItem.product_id)}')" class="bg-white rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow overflow-hidden cursor-pointer flex flex-col">
+                    <div class="relative aspect-square bg-gray-100 overflow-hidden">
+                      ${rpItem.foto_url
+                        ? `<img src="${escapeHtml(rpItem.foto_url)}" alt="${escapeHtml(rpItem.nama_produk)}" data-fb-icon="${escapeHtml(rCatMeta.icon)}" data-fb-name="${escapeHtml(rpItem.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" loading="lazy" />`
+                        : buildFallbackThumbHtml(rCatMeta.icon, rpItem.nama_produk)}
+                    </div>
+                    <div class="p-2.5 space-y-1">
+                      <h3 class="text-xs font-bold text-slate-800 line-clamp-2 leading-snug min-h-[32px]">${escapeHtml(rpItem.nama_produk)}</h3>
+                      <div class="text-sm font-black text-[#D97706]">${escapeHtml(rp(rpItem.harga_mulai))}</div>
+                      <div class="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                        ${rCnt > 0 ? `<span class="font-extrabold text-amber-700">&#11088; ${rAvg.toFixed(1)} (${rCnt})</span>` : '<span class="px-1.5 py-0.5 rounded bg-blue-50 text-[#000080] text-[9px] font-extrabold">Produk Baru</span>'}
+                        <span class="text-slate-500 font-semibold">${escapeHtml(rSold)}</span>
+                      </div>
+                    </div>
+                  </article>`;
+              }).join('')}
+            </div>
+          </section>
+        ` : ''}
+      </div>
     `;
   }
 
@@ -1579,8 +1976,20 @@
             ${d.resi_pengiriman ? `<div class="text-xs font-bold bg-gray-50 p-2.5 rounded-xl border border-gray-200">No. Resi Pengiriman: <span class="font-mono text-[#000080]">${esc(d.resi_pengiriman)}</span></div>` : ''}
 
             ${Array.isArray(d.items) && d.items.length ? `
-              <div class="space-y-1.5 pt-2 border-t border-gray-100">
-                ${d.items.map((it) => `<div class="flex justify-between text-xs"><span class="text-slate-700">${esc(it.nama_produk)} (${esc(it.nama_varian)}) x${it.qty}</span><span class="font-extrabold text-slate-900">${esc(rp(it.subtotal))}</span></div>`).join('')}
+              <div class="space-y-2 pt-2 border-t border-gray-100">
+                ${d.items.map((it) => `
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span class="text-slate-700">${escapeHtml(it.nama_produk)} (${escapeHtml(it.nama_varian)}) x${it.qty}</span>
+                    <div class="flex items-center gap-2">
+                      <span class="font-extrabold text-slate-900">${escapeHtml(rp(it.subtotal))}</span>
+                      ${status === 'Selesai' && (it.product_id || it.id_produk) ? `
+                        <button type="button" onclick="window.I10Store.openReviewFromOrder('${escapeHtml(it.product_id || it.id_produk)}','${escapeHtml(d.order_id)}')" class="px-2.5 py-1 rounded-lg bg-[#FFD700] hover:bg-amber-300 text-[#000080] text-[10px] font-black shadow-2xs cursor-pointer">
+                          <i class="fas fa-star mr-1"></i>Beri Ulasan
+                        </button>
+                      ` : ''}
+                    </div>
+                  </div>
+                `).join('')}
               </div>
             ` : ''}
           </div>
@@ -1646,7 +2055,9 @@
     const main = document.getElementById('store-main');
     if (!main) return;
     syncNavHighlight();
-    if (state.view === 'track') {
+    if (state.view === 'detail') {
+      main.innerHTML = renderProductDetailView();
+    } else if (state.view === 'track') {
       main.innerHTML = renderTrackView();
       hydrateTrackedOrderWidgets();
     } else if (state.view === 'chat') {
@@ -1677,6 +2088,23 @@
     openCartModal,
     closeModal,
     setCategory: (c) => { state.activeCategory = c; state.view = 'catalog'; renderMain(); },
+    setSortBy: (s) => { state.sortBy = s || 'recommended'; renderMain(); },
+    openProductDetail,
+    openReviewFromOrder,
+    selectDetailVariant: (skuId) => { state.detail.skuId = skuId; state.detail.qty = 1; renderMain(); },
+    stepDetailQty: (delta) => {
+      const prod = state.products.find((p) => p.product_id === state.detail.productId);
+      const curVar = prod && (prod.variants || []).find((v) => v.sku_id === state.detail.skuId);
+      const maxStok = curVar ? getLiveStock(curVar.sku_id, curVar.stok_tersedia) : 99;
+      state.detail.qty = Math.max(1, Math.min(Math.max(1, maxStok), state.detail.qty + delta));
+      renderMain();
+    },
+    setDetailNote: (v) => { state.detail.note = v; },
+    toggleDetailDesc: () => { state.detail.descExpanded = !state.detail.descExpanded; renderMain(); },
+    addDetailToCart,
+    setReviewRating: (r) => { state.detail.reviewRating = Math.max(1, Math.min(5, Number(r) || 5)); renderMain(); },
+    setReviewField: (k, v) => { state.detail[k] = v; },
+    submitProductReview,
     setSearch: (q) => {
       state.searchQuery = q;
       const d = document.getElementById('header-search-desktop');
