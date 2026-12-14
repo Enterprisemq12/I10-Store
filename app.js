@@ -25,6 +25,7 @@
     ORDERS: 'i10_store_orders',
     PROFILE: 'i10_store_profile',
     CUSTOMER: 'i10_store_customer',
+    GOOGLE_PENDING: 'i10_store_google_pending',
     IDEM: 'i10_store_idem_key',
     CHAT_CAT: 'i10_store_chat_cat'
   };
@@ -606,6 +607,27 @@
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.database();
 
+    // Tangkap hasil redirect Google Login pada browser mobile
+    if (typeof firebase.auth === 'function') {
+      firebase.auth().getRedirectResult().then((result) => {
+        if (result && result.user) {
+          let pendingMeta = null;
+          try {
+            pendingMeta = JSON.parse(sessionStorage.getItem(LS.GOOGLE_PENDING) || localStorage.getItem(LS.GOOGLE_PENDING) || 'null');
+            sessionStorage.removeItem(LS.GOOGLE_PENDING);
+            localStorage.removeItem(LS.GOOGLE_PENDING);
+          } catch (e) {}
+          if (pendingMeta && pendingMeta.pendingCheckout) state.pendingCheckoutAfterAuth = true;
+          if (pendingMeta && pendingMeta.keepLoggedIn !== undefined) state.authModal.keepLoggedIn = Boolean(pendingMeta.keepLoggedIn);
+          completeGoogleUserSignIn(result.user);
+        }
+      }).catch((err) => {
+        if (err && err.code && err.code !== 'auth/no-auth-event') {
+          showToast(mapGoogleAuthError(err), 'error');
+        }
+      });
+    }
+
     db.ref('.info/connected').on('value', (snap) => {
       state.fbConnected = Boolean(snap.val());
       const dot = document.getElementById('rtdb-status-dot');
@@ -981,8 +1003,98 @@
       localStorage.removeItem(LS.CUSTOMER);
       sessionStorage.removeItem(LS.CUSTOMER);
     } catch (e) {}
+    if (global.firebase && typeof firebase.auth === 'function') {
+      try { firebase.auth().signOut().catch(() => {}); } catch (e) {}
+    }
     state.customer = null;
     updateHeaderAuthSlot();
+  }
+
+  function mapGoogleAuthError(err) {
+    const code = String((err && err.code) || '');
+    if (code === 'auth/disallowed-useragent') {
+      return 'Browser dalam aplikasi (WhatsApp/IG) memblokir login Google. Silakan buka halaman ini di Chrome / Safari atau gunakan "Masuk via OTP Email".';
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return '';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Koneksi internet bermasalah. Coba lagi beberapa saat.';
+    }
+    return (err && err.message) || 'Login Google gagal diproses.';
+  }
+
+  async function completeGoogleUserSignIn(fbUser) {
+    if (!fbUser) return;
+    state.authModal.submitting = true;
+    state.authModal.error = '';
+    if (!document.getElementById('store-modal-root').classList.contains('hidden')) {
+      renderAuthModal();
+    }
+    try {
+      const idToken = await fbUser.getIdToken();
+      const res = await apiPost({ action: 'loginWithGoogleStore', id_token: idToken });
+      state.authModal.submitting = false;
+      finishAuthSuccess(res.customer);
+    } catch (e) {
+      state.authModal.submitting = false;
+      const msg = e.message || 'Gagal memverifikasi akun Google ke server.';
+      state.authModal.error = msg;
+      showToast(msg, 'error');
+      if (!document.getElementById('store-modal-root').classList.contains('hidden')) {
+        renderAuthModal();
+      }
+    }
+  }
+
+  async function loginWithGoogle() {
+    if (!global.firebase || typeof firebase.auth !== 'function') {
+      showToast('SDK Firebase Auth belum dimuat. Muat ulang halaman atau gunakan OTP Email.', 'error');
+      return;
+    }
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    state.authModal.submitting = true;
+    state.authModal.error = '';
+    renderAuthModal();
+    try {
+      const cred = await firebase.auth().signInWithPopup(provider);
+      await completeGoogleUserSignIn(cred.user);
+    } catch (err) {
+      const code = String((err && err.code) || '');
+      if (code === 'auth/popup-blocked') {
+        try {
+          const meta = JSON.stringify({
+            keepLoggedIn: Boolean(state.authModal.keepLoggedIn),
+            pendingCheckout: Boolean(state.pendingCheckoutAfterAuth)
+          });
+          sessionStorage.setItem(LS.GOOGLE_PENDING, meta);
+          localStorage.setItem(LS.GOOGLE_PENDING, meta);
+        } catch (e) {}
+        showToast('Popup diblokir browser — mengalihkan ke halaman login Google...', 'info');
+        firebase.auth().signInWithRedirect(provider);
+        return;
+      }
+      state.authModal.submitting = false;
+      const friendly = mapGoogleAuthError(err);
+      if (friendly) {
+        state.authModal.error = friendly;
+        showToast(friendly, code === 'auth/disallowed-useragent' ? 'warning' : 'error');
+      }
+      renderAuthModal();
+    }
+  }
+
+  function renderGoogleButtonHtml() {
+    return `<button type="button" ${state.authModal.submitting ? 'disabled' : ''} onclick="window.I10Store.loginWithGoogle()" class="w-full bg-white hover:bg-gray-50 border border-gray-300 rounded-md py-2.5 px-4 flex items-center justify-center gap-2.5 transition text-xs font-extrabold text-slate-700 shadow-2xs cursor-pointer disabled:opacity-50">
+      <svg class="w-4 h-4 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+        <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+      </svg>
+      <span>Google</span>
+    </button>`;
   }
 
   global.getCustomerSession = getCustomerSession;
@@ -1191,13 +1303,16 @@
           <div class="flex-1 h-px bg-slate-200"></div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5">
-          <button type="button" onclick="window.I10Store.switchAuthTab('login_otp')" class="py-2.5 px-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-[11px] font-extrabold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
-            <i class="fas fa-envelope-open-text" style="color:var(--store-primary)"></i><span>Masuk via OTP Email</span>
-          </button>
-          <button type="button" onclick="window.I10Store.openTrackFromAuth()" class="py-2.5 px-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-[11px] font-extrabold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
-            <i class="fas fa-box" style="color:var(--store-secondary)"></i><span>Lacak Pesanan</span>
-          </button>
+        <div class="space-y-2.5">
+          ${renderGoogleButtonHtml()}
+          <div class="grid grid-cols-2 gap-2.5">
+            <button type="button" onclick="window.I10Store.switchAuthTab('login_otp')" class="py-2.5 px-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-[11px] font-extrabold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
+              <i class="fas fa-envelope-open-text" style="color:var(--store-primary)"></i><span>Masuk via OTP Email</span>
+            </button>
+            <button type="button" onclick="window.I10Store.openTrackFromAuth()" class="py-2.5 px-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-[11px] font-extrabold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
+              <i class="fas fa-box" style="color:var(--store-secondary)"></i><span>Lacak Pesanan</span>
+            </button>
+          </div>
         </div>
 
         <div class="mt-5 text-center text-xs text-slate-500">
@@ -1235,6 +1350,12 @@
               ${am.submitting ? '<i class="fas fa-spinner fa-spin mr-1"></i>MEMPROSES...' : 'BERIKUTNYA'}
             </button>
           </form>
+          <div class="flex items-center gap-3 my-4">
+            <div class="flex-1 h-px bg-slate-200"></div>
+            <span class="text-[10px] font-extrabold text-slate-400 uppercase">ATAU</span>
+            <div class="flex-1 h-px bg-slate-200"></div>
+          </div>
+          ${renderGoogleButtonHtml()}
           <div class="mt-5 text-center text-xs text-slate-500">
             Punya akun? <button type="button" onclick="window.I10Store.switchAuthTab('login')" class="font-black hover:underline cursor-pointer" style="color:var(--store-primary)">Log In</button>
           </div>`;
@@ -1608,6 +1729,7 @@
     const am = state.acctModal;
     const ccOpts = ['+62', '+60', '+65', '+966', '+1'];
     const curCc = c.kode_negara || '+62';
+    const hasPin = c.has_pin !== false;
 
     root.innerHTML = `
       <div class="w-full max-w-lg store-surface rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
@@ -1646,7 +1768,9 @@
               </select>
               <input type="tel" id="acct-phone" required value="${escapeHtml(c.no_telp || '')}" placeholder="No. Telephone (tanpa 0) *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-slate-900" />
             </div>
-            <input type="password" id="acct-prof-pin" required inputmode="numeric" maxlength="6" placeholder="Konfirmasi PIN / Password saat ini *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+            ${hasPin
+              ? '<input type="password" id="acct-prof-pin" required inputmode="numeric" maxlength="6" placeholder="Konfirmasi PIN / Password saat ini *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />'
+              : '<div class="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5"><i class="fab fa-google mr-1"></i>Akun Google aktif — ubah profil langsung tanpa perlu PIN lama.</div>'}
             <button type="submit" ${am.savingProfile ? 'disabled' : ''} class="w-full py-2.5 rounded-xl store-btn-primary text-xs font-black shadow-xs cursor-pointer">
               <i class="fas ${am.savingProfile ? 'fa-spinner fa-spin' : 'fa-save'} mr-1"></i>${am.savingProfile ? 'Menyimpan Profil...' : 'Simpan Foto & Profil'}
             </button>
@@ -1661,7 +1785,7 @@
             <form onsubmit="window.I10Store.requestEmailOtp(event)" class="space-y-2">
               <input type="email" id="acct-new-email" required value="${escapeHtml(am.otpEmail)}" placeholder="Email Baru *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-slate-900" />
               <div class="flex gap-2">
-                <input type="password" id="acct-email-pin" required inputmode="numeric" maxlength="6" placeholder="PIN saat ini *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+                ${hasPin ? '<input type="password" id="acct-email-pin" required inputmode="numeric" maxlength="6" placeholder="PIN saat ini *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />' : '<span class="flex-1 text-[11px] font-bold text-slate-500 self-center">Verifikasi langsung via OTP email baru</span>'}
                 <button type="submit" ${am.sendingOtp ? 'disabled' : ''} class="px-4 py-2 rounded-xl store-btn-secondary text-xs font-black cursor-pointer shrink-0">
                   ${am.sendingOtp ? 'Mengirim...' : 'Kirim Kode OTP'}
                 </button>
@@ -1680,16 +1804,18 @@
             ` : ''}
           </div>
 
-          <!-- 3. GANTI PASSWORD / PIN -->
+          <!-- 3. GANTI / BUAT PASSWORD / PIN -->
           <form onsubmit="window.I10Store.submitChangePin(event)" class="rounded-2xl p-4 bg-black/[0.02] border border-black/10 space-y-2.5">
-            <div class="text-xs font-black i10-text-secondary"><i class="fas fa-key i10-text-primary mr-1.5"></i>3. Ganti Password / PIN (6 Digit)</div>
-            <input type="password" id="acct-old-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="PIN Lama (6 digit) *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+            <div class="text-xs font-black i10-text-secondary"><i class="fas fa-key i10-text-primary mr-1.5"></i>${hasPin ? '3. Ganti Password / PIN (6 Digit)' : '3. Buat Password / PIN 6 Digit (Opsional)'}</div>
+            ${hasPin
+              ? '<input type="password" id="acct-old-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="PIN Lama (6 digit) *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />'
+              : '<div class="text-[11px] text-slate-600 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2">Anda masuk dengan Google dan belum memiliki PIN. Buat PIN 6 digit opsional agar juga bisa Log In memakai No. HP / Email.</div>'}
             <div class="grid grid-cols-2 gap-2">
               <input type="password" id="acct-new-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="PIN Baru (6 digit) *" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
               <input type="password" id="acct-new-pin2" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="Konfirmasi PIN Baru *" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
             </div>
             <button type="submit" ${am.savingPin ? 'disabled' : ''} class="w-full py-2.5 rounded-xl store-btn-secondary text-xs font-black cursor-pointer">
-              <i class="fas ${am.savingPin ? 'fa-spinner fa-spin' : 'fa-shield-halved'} mr-1"></i>${am.savingPin ? 'Memperbarui PIN...' : 'Simpan PIN Baru'}
+              <i class="fas ${am.savingPin ? 'fa-spinner fa-spin' : 'fa-shield-halved'} mr-1"></i>${am.savingPin ? 'Menyimpan PIN...' : (hasPin ? 'Simpan PIN Baru' : 'Buat PIN 6 Digit')}
             </button>
           </form>
 
@@ -1858,14 +1984,15 @@
     if (newPin !== newPin2) { state.acctModal.error = 'Konfirmasi PIN baru tidak cocok.'; renderAccountSettingsModal(); return; }
     state.acctModal.savingPin = true; state.acctModal.error = ''; renderAccountSettingsModal();
     try {
-      await apiPost({
+      const res = await apiPost({
         action: 'changeCustomerPassword',
         id_pelanggan: state.customer.id_pelanggan,
         current_pin: oldPin,
         new_pin: newPin
       });
+      if (res && res.customer) setCustomerSession(res.customer);
       state.acctModal.savingPin = false;
-      showToast('Password / PIN berhasil diperbarui!', 'success');
+      showToast((res && res.message) || 'Password / PIN berhasil diperbarui!', 'success');
       renderAccountSettingsModal();
     } catch (e) {
       state.acctModal.savingPin = false;
@@ -3484,6 +3611,7 @@
     addDetailToCart,
     checkoutFromDetail,
     openAuthModal,
+    loginWithGoogle,
     switchAuthTab: (t) => openAuthModal(t),
     toggleAuthPwd: () => { state.authModal.showPwd = !state.authModal.showPwd; renderAuthModal(); },
     setAuthKeepLoggedIn: (v) => { state.authModal.keepLoggedIn = Boolean(v); },
