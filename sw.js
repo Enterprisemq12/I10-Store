@@ -1,5 +1,5 @@
 /* I10-Store Service Worker — Network-First Strategy + Push/Notifications */
-const CACHE_NAME = 'i10-store-nf-v1.2.1';
+const CACHE_NAME = 'i10-store-nf-v1.2.2';
 const APP_SHELL = ['./', './index.html', './app.js', './qris-helper.js', './manifest.json'];
 
 self.addEventListener('install', (event) => {

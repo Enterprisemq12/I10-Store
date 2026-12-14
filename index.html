@@ -49,14 +49,20 @@
       --i10-secondary: var(--store-secondary);
       --i10-accent: var(--store-accent);
     }
-    html, body {
+    html {
+      height: auto;
+      overflow-x: clip;
+      overflow-y: auto;
+      -webkit-text-size-adjust: 100%;
+    }
+    body {
       height: auto;
       min-height: 100dvh;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
+      overflow: visible;
       touch-action: manipulation;
-      overscroll-behavior-y: contain;
-      -webkit-text-size-adjust: 100%;
+      background-color: var(--store-bg);
+      color: var(--store-text-main);
+      -webkit-tap-highlight-color: transparent;
     }
     html, body, button, input, select, textarea {
       font-family: var(--font-sans);
@@ -65,11 +71,6 @@
     }
     button, a, input, select, textarea, [role="button"] {
       touch-action: manipulation;
-    }
-    body {
-      background-color: var(--store-bg);
-      color: var(--store-text-main);
-      -webkit-tap-highlight-color: transparent;
     }
     h1, h2, h3, .font-display, .store-price, #store-brand-name {
       font-family: var(--font-display);
