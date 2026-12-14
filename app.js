@@ -53,6 +53,137 @@
 
   const ORDER_STEPS = ['Menunggu Bayar', 'Menunggu Verifikasi', 'Diproses', 'Dikirim/Siap', 'Selesai'];
 
+  const SAMPLE_PREVIEW_QRIS = '00020101021126570011ID.DANA.WWW011893600915300000000102090000000010303UMI51440014ID.CO.QRIS.WWW0215ID10200000000010303UMI5204549953033605802ID5910USAHA MQ126007JOMBANG6105614116304ABCD';
+
+  const DUMMY_PREVIEW_CATALOG = [
+    // --- F&B (tampil sebagai Makanan) ---
+    {
+      product_id: 'PRV-FNB-001', is_dummy: true, kategori: 'F&B', canonical_category: 'F&B',
+      nama_produk: 'Nasi Bakar Ayam Suwir Kemangi', harga_mulai: 22000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Nasi pulen berbumbu santan rempah pilihan yang dibungkus daun pisang segar dan dibakar hingga harum menggoda. Diisi suwiran daging ayam kampung lembut, daun kemangi wangi, serta sambal terasi rumahan yang pas untuk makan siang keluarga maupun acara pengajian.',
+      total_terjual: 128, rating_avg: 4.9, rating_count: 34, skor_rekomendasi: 148,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R1', tanggal_wib: '2026-12-10 12:15 WIB', nama_pembeli: 'Ustadz Fauzan', no_wa_masked: '0812****321', rating: 5, komentar: 'Aroma daun pisang bakarnya wangi sekali, ayam suwirnya melimpah dan bumbunya meresap.' },
+        { id_ulasan: 'PRV-R2', tanggal_wib: '2026-12-12 18:40 WIB', nama_pembeli: 'Ibu Rahmawati', no_wa_masked: '0856****890', rating: 5, komentar: 'Pesan untuk tamu di rumah, datang masih hangat dan sambalnya mantap!' }
+      ],
+      variants: [{ sku_id: 'PRV-FNB-001-REG', nama_varian: 'Reguler', harga_jual: 22000, stok_tersedia: 15, berat_gram: 0 }]
+    },
+    {
+      product_id: 'PRV-FNB-002', is_dummy: true, kategori: 'F&B', canonical_category: 'F&B',
+      nama_produk: 'Kopi Susu Gula Aren 1 Liter', harga_mulai: 65000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Racikan espresso biji arabika-robusta pilihan yang dipadukan dengan susu segar creamy dan gula aren organik murni tanpa pemanis buatan. Dikemas dalam botol higienis 1 liter untuk 5 hingga 6 gelas saji, cocok menemani kerja, kajian, atau kumpul bersama sahabat.',
+      total_terjual: 74, rating_avg: 4.8, rating_count: 19, skor_rekomendasi: 146,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R3', tanggal_wib: '2026-12-09 09:20 WIB', nama_pembeli: 'Mas Hendra', no_wa_masked: '0813****442', rating: 5, komentar: 'Manis gula arennya pas tidak bikin eneg, kopinya tetap terasa strong.' },
+        { id_ulasan: 'PRV-R4', tanggal_wib: '2026-12-11 15:05 WIB', nama_pembeli: 'Nadia Putri', no_wa_masked: '0821****617', rating: 5, komentar: 'Praktis buat stok di kulkas, rasanya konsisten seperti kafe premium.' }
+      ],
+      variants: [{ sku_id: 'PRV-FNB-002-1L', nama_varian: 'Botol 1 Liter', harga_jual: 65000, stok_tersedia: 8, berat_gram: 0 }]
+    },
+    {
+      product_id: 'PRV-FNB-003', is_dummy: true, kategori: 'F&B', canonical_category: 'F&B',
+      nama_produk: 'Paket Nasi Box Kenduri', harga_mulai: 35000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Paket nasi box komplit berkelas untuk acara tasyakuran, rapat, pengajian, dan santunan. Berisi nasi putih pulen, ayam goreng lengkuas, sambal goreng kentang ati, mie goreng Jawa, acar segar, kerupuk udang, buah pisang, serta kemasan box eksklusif rapi.',
+      total_terjual: 210, rating_avg: 5.0, rating_count: 42, skor_rekomendasi: 150,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R5', tanggal_wib: '2026-12-08 11:30 WIB', nama_pembeli: 'H. Syamsul', no_wa_masked: '0811****775', rating: 5, komentar: 'Order 40 box untuk walimahan, pengiriman tepat waktu dan semua tamu memuji rasanya.' },
+        { id_ulasan: 'PRV-R6', tanggal_wib: '2026-12-13 13:10 WIB', nama_pembeli: 'Siti Aminah', no_wa_masked: '0857****209', rating: 5, komentar: 'Porsinya mengenyangkan, lauknya lengkap, dan kemasannya sangat bersih.' }
+      ],
+      variants: [{ sku_id: 'PRV-FNB-003-BOX', nama_varian: 'Box Komplit', harga_jual: 35000, stok_tersedia: 25, berat_gram: 0 }]
+    },
+    // --- Fashion ---
+    {
+      product_id: 'PRV-FSH-001', is_dummy: true, kategori: 'Fashion', canonical_category: 'Fashion',
+      nama_produk: 'Kemeja Koko Katun Toyobo', harga_mulai: 145000, berat_gram_default: 400, foto_url: '',
+      deskripsi: 'Kemeja koko modern berbahan katun Toyobo Fodu impor yang halus, adem, menyerap keringat, dan tidak mudah kusut. Dijahit dengan standar butik berkancing tersembunyi serta saku dada minimalis sehingga elegan dipakai ibadah Jumat, hari raya, maupun acara formal.',
+      total_terjual: 96, rating_avg: 4.9, rating_count: 28, skor_rekomendasi: 148,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R7', tanggal_wib: '2026-12-10 19:00 WIB', nama_pembeli: 'Ahmad Zaki', no_wa_masked: '0812****884', rating: 5, komentar: 'Kain Toyobonya benar-benar adem dipakai sholat Jumat, jahitan rapi sekali.' },
+        { id_ulasan: 'PRV-R8', tanggal_wib: '2026-12-12 20:15 WIB', nama_pembeli: 'Ridwan Kamil', no_wa_masked: '0878****113', rating: 5, komentar: 'Warna Navy-nya pekat mewah, ukuran L pas di badan.' }
+      ],
+      variants: [
+        { sku_id: 'PRV-FSH-001-MP', nama_varian: 'M - Putih', harga_jual: 145000, stok_tersedia: 7, berat_gram: 400 },
+        { sku_id: 'PRV-FSH-001-LP', nama_varian: 'L - Putih', harga_jual: 145000, stok_tersedia: 9, berat_gram: 400 },
+        { sku_id: 'PRV-FSH-001-XLP', nama_varian: 'XL - Putih', harga_jual: 145000, stok_tersedia: 5, berat_gram: 400 },
+        { sku_id: 'PRV-FSH-001-MN', nama_varian: 'M - Navy', harga_jual: 145000, stok_tersedia: 6, berat_gram: 400 },
+        { sku_id: 'PRV-FSH-001-LN', nama_varian: 'L - Navy', harga_jual: 145000, stok_tersedia: 10, berat_gram: 400 },
+        { sku_id: 'PRV-FSH-001-XLN', nama_varian: 'XL - Navy', harga_jual: 145000, stok_tersedia: 4, berat_gram: 400 }
+      ]
+    },
+    {
+      product_id: 'PRV-FSH-002', is_dummy: true, kategori: 'Fashion', canonical_category: 'Fashion',
+      nama_produk: 'Gamis Syari Ceruty Premium', harga_mulai: 210000, berat_gram_default: 550, foto_url: '',
+      deskripsi: 'Gamis syari anggun menggunakan kain Ceruty Babydoll premium full furing katun rayon yang jatuh melambai dan tidak menerawang. Dilengkapi resleting depan busui friendly, manset kancing wudhu friendly, serta potongan A-line yang nyaman dipakai sepanjang hari.',
+      total_terjual: 64, rating_avg: 4.9, rating_count: 21, skor_rekomendasi: 148,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R9', tanggal_wib: '2026-12-09 16:45 WIB', nama_pembeli: 'Ummu Salma', no_wa_masked: '0852****904', rating: 5, komentar: 'Jatuh bahannya cantik banget, furingnya dingin dan warna Maroon-nya anggun.' },
+        { id_ulasan: 'PRV-R10', tanggal_wib: '2026-12-13 10:12 WIB', nama_pembeli: 'Dewi Lestari', no_wa_masked: '0819****530', rating: 5, komentar: 'Jahitan rapi, tidak menerawang sama sekali, sangat layak beli lagi.' }
+      ],
+      variants: [
+        { sku_id: 'PRV-FSH-002-MM', nama_varian: 'M - Maroon', harga_jual: 210000, stok_tersedia: 6, berat_gram: 550 },
+        { sku_id: 'PRV-FSH-002-LM', nama_varian: 'L - Maroon', harga_jual: 210000, stok_tersedia: 8, berat_gram: 550 },
+        { sku_id: 'PRV-FSH-002-MH', nama_varian: 'M - Hitam', harga_jual: 210000, stok_tersedia: 5, berat_gram: 550 },
+        { sku_id: 'PRV-FSH-002-LH', nama_varian: 'L - Hitam', harga_jual: 210000, stok_tersedia: 7, berat_gram: 550 }
+      ]
+    },
+    {
+      product_id: 'PRV-FSH-003', is_dummy: true, kategori: 'Fashion', canonical_category: 'Fashion',
+      nama_produk: 'Sarung Tenun Motif Klasik', harga_mulai: 95000, berat_gram_default: 350, foto_url: '',
+      deskripsi: 'Sarung tenun tradisional bermotif klasik elegan dari benang katun pilihan yang lembut, padat, dan awet meski sering dicuci. Cocok untuk ibadah harian, santri pondok pesantren, maupun hantaran hadiah dengan kemasan dus eksklusif siap diberikan.',
+      total_terjual: 112, rating_avg: 4.8, rating_count: 25, skor_rekomendasi: 146,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R11', tanggal_wib: '2026-12-11 08:50 WIB', nama_pembeli: 'Gus Arif', no_wa_masked: '0815****661', rating: 5, komentar: 'Tenunannya rapat dan lembut di kulit, motif klasiknya berwibawa.' },
+        { id_ulasan: 'PRV-R12', tanggal_wib: '2026-12-13 14:22 WIB', nama_pembeli: 'Pak Slamet', no_wa_masked: '0858****349', rating: 5, komentar: 'Harga ramah tapi kualitas setara sarung mahal, puas sekali.' }
+      ],
+      variants: [{ sku_id: 'PRV-FSH-003-STD', nama_varian: 'Standar', harga_jual: 95000, stok_tersedia: 18, berat_gram: 350 }]
+    },
+    // --- Jasa ---
+    {
+      product_id: 'PRV-JSA-001', is_dummy: true, kategori: 'Jasa', canonical_category: 'Jasa',
+      nama_produk: 'Jasa Desain Logo & Kemasan UMKM', harga_mulai: 150000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Layanan desain profesional khusus UMKM dan unit usaha jamaah meliputi pembuatan logo eksklusif, desain label kemasan/stiker siap cetak, serta panduan warna merek. Termasuk 2 opsi konsep awal, 3 kali revisi minor, dan file master resolusi tinggi (PNG, PDF, SVG).',
+      total_terjual: 41, rating_avg: 5.0, rating_count: 16, skor_rekomendasi: 141,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R13', tanggal_wib: '2026-12-07 17:10 WIB', nama_pembeli: 'Owner Dapur Barokah', no_wa_masked: '0812****419', rating: 5, komentar: 'Desain label kemasan kami jadi terlihat naik kelas dan penjualan ikut meningkat!' },
+        { id_ulasan: 'PRV-R14', tanggal_wib: '2026-12-12 11:05 WIB', nama_pembeli: 'Mas Yusuf', no_wa_masked: '0822****980', rating: 5, komentar: 'Komunikasi cepat, revisi dilayani dengan sabar dan hasilnya sangat memuaskan.' }
+      ],
+      variants: [{ sku_id: 'PRV-JSA-001-SLT', nama_varian: 'Slot Paket UMKM', harga_jual: 150000, stok_tersedia: 5, berat_gram: 0 }]
+    },
+    {
+      product_id: 'PRV-JSA-002', is_dummy: true, kategori: 'Jasa', canonical_category: 'Jasa',
+      nama_produk: 'Jasa Servis & Cuci AC Rumah', harga_mulai: 75000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Layanan pembersihan menyeluruh unit AC split indoor dan outdoor (0.5 PK hingga 2 PK) oleh teknisi amanah berpengalaman. Mencakup cuci filter, pembersihan saluran pembuangan anti bocor, pengecekan tekanan freon, serta garansi kebersihan kerja rapi tanpa mengotori ruangan.',
+      total_terjual: 58, rating_avg: 4.9, rating_count: 22, skor_rekomendasi: 148,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R15', tanggal_wib: '2026-12-10 14:30 WIB', nama_pembeli: 'Pak Wahyu', no_wa_masked: '0813****508', rating: 5, komentar: 'Teknisinya datang tepat waktu, pengerjaan bersih dan AC langsung dingin lagi.' },
+        { id_ulasan: 'PRV-R16', tanggal_wib: '2026-12-13 09:45 WIB', nama_pembeli: 'Ibu Laila', no_wa_masked: '0856****172', rating: 5, komentar: 'Sangat amanah, tidak mengada-ada tambah freon kalau memang masih penuh.' }
+      ],
+      variants: [{ sku_id: 'PRV-JSA-002-SLT', nama_varian: 'Slot Kunjungan', harga_jual: 75000, stok_tersedia: 6, berat_gram: 0 }]
+    },
+    // --- Produk Digital ---
+    {
+      product_id: 'PRV-DIG-001', is_dummy: true, kategori: 'Produk Digital', canonical_category: 'Produk Digital',
+      nama_produk: 'Template Spreadsheet HPP & Laba Rugi Usaha', harga_mulai: 49000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Template Excel & Google Sheets siap pakai untuk menghitung HPP per resep/produk, simulasi BEP balik modal, pencatatan arus kas harian, hingga laporan laba rugi otomatis lengkap dengan grafik dashboard. Dilengkapi video panduan singkat sehingga mudah dipakai pemula.',
+      total_terjual: 87, rating_avg: 4.9, rating_count: 29, skor_rekomendasi: 148,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R17', tanggal_wib: '2026-12-09 21:00 WIB', nama_pembeli: 'Mba Rina', no_wa_masked: '0821****305', rating: 5, komentar: 'Rumusnya otomatis semua, sangat membantu mengatur keuangan warung kami.' },
+        { id_ulasan: 'PRV-R18', tanggal_wib: '2026-12-12 13:55 WIB', nama_pembeli: 'Kang Dani', no_wa_masked: '0877****814', rating: 5, komentar: 'Pengiriman link instan ke email dan panduan videonya jelas sekali.' }
+      ],
+      variants: [{ sku_id: 'PRV-DIG-001-LIC', nama_varian: 'Lisensi Personal', harga_jual: 49000, stok_tersedia: 99, berat_gram: 0 }]
+    },
+    {
+      product_id: 'PRV-DIG-002', is_dummy: true, kategori: 'Produk Digital', canonical_category: 'Produk Digital',
+      nama_produk: 'Paket Template Konten Promosi UMKM', harga_mulai: 39000, berat_gram_default: 0, foto_url: '',
+      deskripsi: 'Koleksi 120+ template desain siap edit di Canva (versi gratis) untuk feed Instagram, story WhatsApp, katalog harga produk, serta banner promo hari besar Islam. Cukup ganti foto dan teks dalam hitungan menit agar promosi usaha Anda tampil profesional setiap hari.',
+      total_terjual: 63, rating_avg: 4.8, rating_count: 18, skor_rekomendasi: 146,
+      recent_reviews: [
+        { id_ulasan: 'PRV-R19', tanggal_wib: '2026-12-11 19:25 WIB', nama_pembeli: 'Admin Koperasi', no_wa_masked: '0812****659', rating: 5, komentar: 'Hemat waktu banget bikin poster promo harian, desainnya estetik dan Islami.' },
+        { id_ulasan: 'PRV-R20', tanggal_wib: '2026-12-13 16:40 WIB', nama_pembeli: 'Salsa Bila', no_wa_masked: '0857****924', rating: 5, komentar: 'Bisa diedit langsung dari HP pakai Canva gratisan, mantap!' }
+      ],
+      variants: [{ sku_id: 'PRV-DIG-002-LIC', nama_varian: '120+ Template Canva', harga_jual: 39000, stok_tersedia: 99, berat_gram: 0 }]
+    }
+  ];
+
   const state = {
     view: 'catalog', // catalog | detail | track | chat
     activeCategory: 'ALL',
@@ -65,6 +196,7 @@
     tarifKurir: Object.assign({}, DEFAULT_KURIR),
     originCoords: Object.assign({}, DEFAULT_ORIGIN),
     products: [],
+    hideDummyLocal: false,
     stockLocks: {},
     selectedVariantByProd: {},
     cart: [], // [{ product_id, sku_id, nama_produk, nama_varian, kategori, harga_jual, berat_gram, qty, foto_url }]
@@ -595,8 +727,51 @@
     imgEl.parentElement.innerHTML = buildFallbackThumbHtml(iconCls, prodName);
   }
 
+  function isDummyPreviewAllowed() {
+    const flow = safeJson(state.config.STORE_FLOW_CONFIG, null);
+    if (flow && flow.show_dummy_preview === false) return false;
+    return true;
+  }
+
+  function getEffectiveProducts() {
+    const live = Array.isArray(state.products) ? state.products : [];
+    if (!isDummyPreviewAllowed() || state.hideDummyLocal) return live;
+    const liveIds = new Set(live.map((p) => p.product_id));
+    const dummies = DUMMY_PREVIEW_CATALOG.filter((d) => !liveIds.has(d.product_id));
+    return live.concat(dummies);
+  }
+
+  function isDummyOrderId(orderId) {
+    return String(orderId || '').trim().toUpperCase().startsWith('PRV-');
+  }
+
+  function getEffectiveQrisPayload(orderObj) {
+    const master = String(state.config.MASTER_QRIS_PAYLOAD || '').trim();
+    if (master && master.startsWith('000201')) return master;
+    if (orderObj && (orderObj.is_dummy || isDummyOrderId(orderObj.order_id))) return SAMPLE_PREVIEW_QRIS;
+    return '';
+  }
+
+  function simulateDummyOrderPaid(orderId) {
+    const cleanId = String(orderId || '').trim();
+    const idx = state.myOrders.findIndex((o) => o.order_id === cleanId);
+    if (idx === -1) return;
+    state.myOrders[idx].status_order = 'Selesai';
+    lsSet(LS.ORDERS, state.myOrders);
+    updateActiveOrdersBadges();
+    if (state.trackedOrderData && state.trackedOrderData.order_id === cleanId) {
+      state.trackedOrderData.status_order = 'Selesai';
+    }
+    closeModal();
+    state.view = 'track';
+    state.trackedOrderId = cleanId;
+    state.trackedOrderData = Object.assign({}, state.myOrders[idx]);
+    renderMain();
+    showToast('Simulasi Bayar Lunas berhasil! Status pesanan menjadi Selesai — tombol Beri Ulasan aktif.', 'success');
+  }
+
   function openVariantSheet(productId) {
-    const prod = state.products.find((p) => p.product_id === productId);
+    const prod = getEffectiveProducts().find((p) => p.product_id === productId);
     if (!prod) return;
     const variants = prod.variants || [];
     const defaultSku = state.selectedVariantByProd[productId] || (variants[0] && variants[0].sku_id) || '';
@@ -609,7 +784,7 @@
   function renderVariantSheet() {
     const root = document.getElementById('store-modal-root');
     if (!root) return;
-    const prod = state.products.find((p) => p.product_id === state.variantSheet.productId);
+    const prod = getEffectiveProducts().find((p) => p.product_id === state.variantSheet.productId);
     if (!prod) return;
     const variants = prod.variants || [];
     const curVar = variants.find((v) => v.sku_id === state.variantSheet.skuId) || variants[0] || {};
@@ -680,7 +855,7 @@
   /* ==================== DETAIL PRODUK, ULASAN & REKOMENDASI ==================== */
 
   function openProductDetail(productId, opts) {
-    const prod = state.products.find((p) => p.product_id === productId);
+    const prod = getEffectiveProducts().find((p) => p.product_id === productId);
     if (!prod) {
       showToast('Produk tidak ditemukan di katalog aktif.', 'warning');
       return;
@@ -1729,6 +1904,33 @@
     state.detail.reviewSubmitting = true;
     renderMain();
 
+    const activeProd = getEffectiveProducts().find((p) => p.product_id === state.detail.productId);
+    if ((activeProd && activeProd.is_dummy) || isDummyOrderId(orderOrWa)) {
+      const cust = getCustomerSession();
+      const simRev = {
+        id_ulasan: 'PRV-REV-' + Date.now().toString().slice(-4),
+        tanggal_wib: new Date().toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }) + ' WIB',
+        nama_pembeli: nama || (cust && cust.nama) || 'Pembeli Preview',
+        no_wa_masked: '0812****PRV',
+        rating: rating,
+        komentar: komentar
+      };
+      if (activeProd) {
+        activeProd.recent_reviews = [simRev, ...(activeProd.recent_reviews || [])].slice(0, 10);
+        const oldCnt = Math.max(0, Number(activeProd.rating_count) || 0);
+        const oldSum = (Number(activeProd.rating_avg) || 0) * oldCnt;
+        activeProd.rating_count = oldCnt + 1;
+        activeProd.rating_avg = Math.round(((oldSum + rating) / activeProd.rating_count) * 10) / 10;
+        activeProd.skor_rekomendasi = Math.round(((activeProd.rating_avg * 20) + Math.min(activeProd.total_terjual || 0, 50)) * 10) / 10;
+      }
+      state.detail.reviewComment = '';
+      state.detail.reviewRating = 5;
+      state.detail.reviewSubmitting = false;
+      showToast('Ulasan simulasi Preview tersimpan lokal (tidak mengubah Google Sheets)!', 'success');
+      renderMain();
+      return;
+    }
+
     try {
       const res = await apiPost({
         action: 'submitProductReview',
@@ -1740,7 +1942,7 @@
       });
 
       // Optimistic update jika Firebase belum mendorong snapshot baru
-      const prod = state.products.find((p) => p.product_id === state.detail.productId);
+      const prod = getEffectiveProducts().find((p) => p.product_id === state.detail.productId);
       if (prod && res.review) {
         prod.recent_reviews = [res.review, ...(prod.recent_reviews || [])].slice(0, 10);
         if (res.product_stats) {
@@ -1769,7 +1971,7 @@
   }
 
   function addToCart(productId) {
-    const prod = state.products.find((p) => p.product_id === productId);
+    const prod = getEffectiveProducts().find((p) => p.product_id === productId);
     if (!prod) return;
     const variants = prod.variants || [];
     const chosenSkuId = state.selectedVariantByProd[productId] || (variants[0] && variants[0].sku_id);
@@ -1802,6 +2004,7 @@
       state.cart.push({
         product_id: prod.product_id,
         sku_id: variant.sku_id,
+        is_dummy: Boolean(prod.is_dummy),
         nama_produk: prod.nama_produk,
         nama_varian: variant.nama_varian || 'Reguler',
         kategori: prodCat,
@@ -2012,6 +2215,40 @@
     state.profile = { ...state.profile, nama, wa, email, alamat, kota };
     lsSet(LS.PROFILE, state.profile);
 
+    // SIMULASI CHECKOUT AMAN UNTUK ITEM DUMMY (TIDAK MENGOTORI GOOGLE SHEETS)
+    const hasDummyItem = state.cart.some((c) => c.is_dummy);
+    if (hasDummyItem) {
+      const prvOrderId = 'PRV-' + Date.now().toString().slice(-6) + '-' + Math.floor(100 + Math.random() * 900);
+      const orderSummary = {
+        order_id: prvOrderId,
+        is_dummy: true,
+        kategori_order: totals.cat,
+        total_bayar: totals.totalBayar,
+        ongkir_nominal: totals.ongkir,
+        status_order: 'Menunggu Bayar',
+        lock_expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        rekening_transfer: state.config.REKENING_TRANSFER || 'Simulasi Preview I10-Store',
+        created_at: new Date().toISOString(),
+        items: state.cart.map((c) => ({
+          product_id: c.product_id,
+          sku_id: c.sku_id,
+          nama_produk: c.nama_produk,
+          nama_varian: c.nama_varian,
+          qty: c.qty,
+          subtotal: c.harga_jual * c.qty
+        }))
+      };
+      state.myOrders = [orderSummary, ...state.myOrders.filter((o) => o.order_id !== orderSummary.order_id)].slice(0, 20);
+      lsSet(LS.ORDERS, state.myOrders);
+      updateActiveOrdersBadges();
+      state.cart = [];
+      saveCart();
+      state.activePaymentOrder = orderSummary;
+      openPaymentModal(orderSummary);
+      showToast(`Simulasi order Preview (${prvOrderId}) dibuat lokal tanpa menyentuh database!`, 'info');
+      return;
+    }
+
     let idemKey = localStorage.getItem(LS.IDEM);
     if (!idemKey) {
       idemKey = 'I10-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -2077,7 +2314,8 @@
     const root = document.getElementById('store-modal-root');
     if (!root) return;
 
-    const qrisResult = global.I10Qris.convertStaticToDynamic(state.config.MASTER_QRIS_PAYLOAD || '', orderObj.total_bayar);
+    const isDummyOrd = Boolean(orderObj.is_dummy || isDummyOrderId(orderObj.order_id));
+    const qrisResult = global.I10Qris.convertStaticToDynamic(getEffectiveQrisPayload(orderObj), orderObj.total_bayar);
 
     root.innerHTML = `
       <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
@@ -2115,14 +2353,24 @@
             </div>
           `}
 
-          <div class="rounded-2xl p-4 bg-slate-50 border border-slate-200 space-y-3">
-            <div class="text-xs font-black text-[#000080]"><i class="fas fa-receipt text-[#800000] mr-1.5"></i>Upload Bukti Pembayaran (Auto-Kompres &lt; 150 KB)</div>
-            <input type="file" id="proof-file-input" accept="image/*" class="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-[#800000] file:text-[#FFD700] cursor-pointer" />
-            <div id="proof-status-note" class="text-[11px] text-slate-500">Pilih foto/screenshot bukti bayar, lalu klik Kirim Bukti.</div>
-            <button type="button" id="btn-upload-proof" onclick="window.I10Store.uploadProof('${esc(orderObj.order_id)}')" class="w-full py-2.5 rounded-xl i10-grad text-white text-xs font-black border border-[#FFD700] shadow cursor-pointer">
-              <i class="fas fa-cloud-arrow-up text-[#FFD700] mr-1.5"></i>Kirim Bukti Pembayaran
-            </button>
-          </div>
+          ${isDummyOrd ? `
+            <div class="rounded-2xl p-3.5 bg-emerald-50 border-2 border-emerald-300 space-y-2 text-center">
+              <div class="text-xs font-black text-emerald-800"><i class="fas fa-flask mr-1"></i>Mode Simulasi Preview (Order Lokal)</div>
+              <p class="text-[11px] text-emerald-700">Pesanan contoh ini tidak dikirim ke Google Sheets. Klik tombol di bawah untuk menguji alur lunas hingga memberi ulasan.</p>
+              <button type="button" onclick="window.I10Store.simulateDummyOrderPaid('${esc(orderObj.order_id)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow cursor-pointer">
+                <i class="fas fa-circle-check mr-1.5"></i>Simulasikan Bayar Lunas
+              </button>
+            </div>
+          ` : `
+            <div class="rounded-2xl p-4 bg-slate-50 border border-slate-200 space-y-3">
+              <div class="text-xs font-black text-[#000080]"><i class="fas fa-receipt text-[#800000] mr-1.5"></i>Upload Bukti Pembayaran (Auto-Kompres &lt; 150 KB)</div>
+              <input type="file" id="proof-file-input" accept="image/*" class="w-full text-xs file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-[#800000] file:text-[#FFD700] cursor-pointer" />
+              <div id="proof-status-note" class="text-[11px] text-slate-500">Pilih foto/screenshot bukti bayar, lalu klik Kirim Bukti.</div>
+              <button type="button" id="btn-upload-proof" onclick="window.I10Store.uploadProof('${esc(orderObj.order_id)}')" class="w-full py-2.5 rounded-xl i10-grad text-white text-xs font-black border border-[#FFD700] shadow cursor-pointer">
+                <i class="fas fa-cloud-arrow-up text-[#FFD700] mr-1.5"></i>Kirim Bukti Pembayaran
+              </button>
+            </div>
+          `}
 
           <button type="button" onclick="window.I10Store.trackSpecificOrder('${esc(orderObj.order_id)}')" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer">
             Lihat Status Pelacakan Pesanan &rarr;
@@ -2145,7 +2393,7 @@
     const ord = state.activePaymentOrder;
     if (!ord) return;
     const el = document.getElementById('i10-qris-canvas-wrap');
-    const qRes = global.I10Qris.convertStaticToDynamic(state.config.MASTER_QRIS_PAYLOAD || '', ord.total_bayar);
+    const qRes = global.I10Qris.convertStaticToDynamic(getEffectiveQrisPayload(ord), ord.total_bayar);
     const ok = global.I10Qris.downloadBrandedQrisPng({
       containerEl: el,
       orderId: ord.order_id,
@@ -2235,6 +2483,15 @@
       state.trackedOrderLiveRef = null;
     }
 
+    // Jika Order Simulasi Preview (PRV-...), muat dari riwayat lokal tanpa memanggil GAS
+    if (isDummyOrderId(cleanId)) {
+      const localPrv = state.myOrders.find((o) => o.order_id === cleanId);
+      state.trackedOrderData = localPrv ? Object.assign({}, localPrv) : null;
+      renderMain();
+      if (!localPrv) showToast('Simulasi order preview tidak ditemukan di perangkat ini.', 'warning');
+      return;
+    }
+
     renderMain();
 
     // 1. Live Firebase listener
@@ -2282,8 +2539,9 @@
     if (d.status_order === 'Menunggu Bayar') {
       startCountdown(d.lock_expires_at, 'track-countdown');
       const qrWrap = document.getElementById('track-inline-qris');
-      if (qrWrap && state.config.MASTER_QRIS_PAYLOAD) {
-        const qRes = global.I10Qris.convertStaticToDynamic(state.config.MASTER_QRIS_PAYLOAD, d.total_bayar);
+      const effPayload = getEffectiveQrisPayload(d);
+      if (qrWrap && effPayload) {
+        const qRes = global.I10Qris.convertStaticToDynamic(effPayload, d.total_bayar);
         if (qRes.ok) {
           setTimeout(() => global.I10Qris.renderQrToElement(qrWrap, qRes.payload, 180), 30);
         }
@@ -2295,7 +2553,7 @@
     const d = state.trackedOrderData;
     if (!d) return;
     const el = document.getElementById('track-inline-qris');
-    const qRes = global.I10Qris.convertStaticToDynamic(state.config.MASTER_QRIS_PAYLOAD || '', d.total_bayar);
+    const qRes = global.I10Qris.convertStaticToDynamic(getEffectiveQrisPayload(d), d.total_bayar);
     const ok = global.I10Qris.downloadBrandedQrisPng({
       containerEl: el,
       orderId: d.order_id,
@@ -2580,7 +2838,8 @@
     }
     const symCats = buildSymmetricalCategories(activeCats);
     const q = state.searchQuery.toLowerCase().trim();
-    const filtered = state.products.filter((p) => {
+    const previewAllowed = isDummyPreviewAllowed();
+    const filtered = getEffectiveProducts().filter((p) => {
       if (state.visibleCategories[p.canonical_category] === false) return false;
       if (state.activeCategory !== 'ALL' && p.canonical_category !== state.activeCategory) return false;
       if (q && !(String(p.nama_produk || '').toLowerCase().includes(q) || String(p.deskripsi || '').toLowerCase().includes(q))) return false;
@@ -2598,6 +2857,15 @@
     const tokoStatus = String(state.config.STATUS_TOKO || 'BUKA').toUpperCase();
 
     return `
+      ${previewAllowed ? `
+        <div class="rounded-xl px-3.5 py-2 border flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold ${state.hideDummyLocal ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-amber-50 border-amber-300 text-amber-950'}">
+          <span><i class="fas fa-flask text-[#800000] mr-1.5"></i>${state.hideDummyLocal ? 'Data Contoh Preview Disembunyikan' : 'Mode Preview Aktif (Menampilkan Data Contoh)'}</span>
+          <button type="button" onclick="window.I10Store.toggleDummyLocal()" class="px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${state.hideDummyLocal ? 'store-btn-primary' : 'bg-amber-200 hover:bg-amber-300 text-amber-950'}">
+            ${state.hideDummyLocal ? 'Tampilkan Contoh' : 'Sembunyikan Contoh'}
+          </button>
+        </div>
+      ` : ''}
+
       <!-- HERO PROMO BANNER RINGKAS -->
       <section class="rounded-2xl p-4 sm:p-5 text-white shadow-sm i10-grad border-b-2 i10-gold-border relative overflow-hidden">
         ${bannerImg ? `<img src="${esc(bannerImg)}" alt="Promo Banner" onerror="this.remove()" class="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none" />` : ''}
@@ -2701,6 +2969,7 @@
                       ? `<img src="${esc(p.foto_url)}" alt="${esc(p.nama_produk)}" data-fb-icon="${esc(catMeta.icon)}" data-fb-name="${esc(p.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" loading="lazy" />`
                       : buildFallbackThumbHtml(catMeta.icon, p.nama_produk)}
                     <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-black store-btn-secondary shadow-xs">${esc(getCategoryDisplayName(p.canonical_category))}</span>
+                    ${p.is_dummy ? '<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-amber-400/95 text-[#000080] shadow-xs">Preview</span>' : ''}
                   </div>
                   <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="p-2.5 space-y-1.5 cursor-pointer">
                     <h3 class="text-xs font-bold store-text-main line-clamp-2 leading-snug min-h-[32px]">${esc(p.nama_produk)}</h3>
@@ -2731,7 +3000,8 @@
   }
 
   function renderProductDetailView() {
-    const prod = state.products.find((p) => p.product_id === state.detail.productId);
+    const allProds = getEffectiveProducts();
+    const prod = allProds.find((p) => p.product_id === state.detail.productId);
     if (!prod) {
       return `<div class="bg-white rounded-xl p-8 text-center shadow-sm border border-gray-100 space-y-3">
         <div class="text-sm font-extrabold text-slate-700">Produk tidak ditemukan.</div>
@@ -2755,7 +3025,7 @@
     const reviews = Array.isArray(prod.recent_reviews) ? prod.recent_reviews : [];
 
     // Rekomendasi kategori yang sama (aktif, selain produk ini, urut skor_rekomendasi tertinggi)
-    const sameCategoryRecs = state.products
+    const sameCategoryRecs = allProds
       .filter((p) => p.product_id !== prod.product_id && p.canonical_category === prod.canonical_category && state.visibleCategories[p.canonical_category] !== false)
       .slice()
       .sort((a, b) => (Number(b.skor_rekomendasi) || 0) - (Number(a.skor_rekomendasi) || 0))
@@ -2778,6 +3048,7 @@
               ? `<img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(prod.nama_produk)}" data-fb-icon="${escapeHtml(catMeta.icon)}" data-fb-name="${escapeHtml(prod.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" />`
               : buildFallbackThumbHtml(catMeta.icon, prod.nama_produk)}
             <span class="absolute top-3 left-3 px-2.5 py-1 rounded-lg text-[10px] font-black store-btn-secondary shadow">${escapeHtml(getCategoryDisplayName(prod.canonical_category))}</span>
+            ${prod.is_dummy ? '<span class="absolute top-3 right-3 px-2 py-1 rounded-lg text-[10px] font-black bg-amber-400 text-[#000080] shadow">Preview</span>' : ''}
           </div>
 
           <div class="md:col-span-7 p-4 sm:p-6 flex flex-col justify-between space-y-4">
@@ -2941,7 +3212,8 @@
 
     const statusTabs = ['ALL', 'Menunggu Bayar', 'Menunggu Verifikasi', 'Diproses', 'Dikirim/Siap', 'Selesai', 'Bukti Ditolak'];
     const filteredOrders = (state.myOrders || []).filter((o) => state.trackStatusTab === 'ALL' || o.status_order === state.trackStatusTab);
-    const hasQris = Boolean(state.config.MASTER_QRIS_PAYLOAD && String(state.config.MASTER_QRIS_PAYLOAD).startsWith('000201'));
+    const hasQris = Boolean(d && getEffectiveQrisPayload(d));
+    const isDummyTrack = Boolean(d && (d.is_dummy || isDummyOrderId(d.order_id)));
 
     return `
       <div class="space-y-3">
@@ -3014,11 +3286,20 @@
                     <button type="button" onclick="window.I10Store.downloadTrackedQris()" class="px-4 py-2 rounded-lg bg-[#FFD700] text-[#000080] text-xs font-black shadow-xs cursor-pointer"><i class="fas fa-download mr-1"></i>Download PNG QRIS</button>
                   </div>
                 ` : `<div class="text-xs font-bold text-[#000080] bg-white p-2.5 rounded-lg border">Transfer: ${esc(d.rekening_transfer || state.config.REKENING_TRANSFER || 'Hubungi Admin via Chat')}</div>`}
-                <div class="bg-white rounded-xl p-3 border border-gray-200 space-y-2">
-                  <div class="text-xs font-extrabold text-[#000080]">Upload Bukti Bayar (Kompresi &lt; 150 KB)</div>
-                  <input type="file" id="track-proof-input" accept="image/*" class="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#800000] file:text-[#FFD700] file:font-extrabold" />
-                  <button type="button" onclick="window.I10Store.uploadProof('${esc(d.order_id)}','track-proof-input')" class="w-full py-2 rounded-lg i10-bg-primary text-[#FFD700] text-xs font-black cursor-pointer"><i class="fas fa-cloud-arrow-up mr-1"></i>Kirim Bukti Pembayaran</button>
-                </div>
+                ${isDummyTrack ? `
+                  <div class="bg-emerald-50 rounded-xl p-3.5 border border-emerald-300 space-y-2 text-center">
+                    <div class="text-xs font-black text-emerald-800"><i class="fas fa-flask mr-1"></i>Simulasi Pesanan Preview (Lokal)</div>
+                    <button type="button" onclick="window.I10Store.simulateDummyOrderPaid('${esc(d.order_id)}')" class="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow cursor-pointer">
+                      <i class="fas fa-circle-check mr-1.5"></i>Simulasikan Bayar Lunas
+                    </button>
+                  </div>
+                ` : `
+                  <div class="bg-white rounded-xl p-3 border border-gray-200 space-y-2">
+                    <div class="text-xs font-extrabold text-[#000080]">Upload Bukti Bayar (Kompresi &lt; 150 KB)</div>
+                    <input type="file" id="track-proof-input" accept="image/*" class="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#800000] file:text-[#FFD700] file:font-extrabold" />
+                    <button type="button" onclick="window.I10Store.uploadProof('${esc(d.order_id)}','track-proof-input')" class="w-full py-2 rounded-lg i10-bg-primary text-[#FFD700] text-xs font-black cursor-pointer"><i class="fas fa-cloud-arrow-up mr-1"></i>Kirim Bukti Pembayaran</button>
+                  </div>
+                `}
               </div>
             ` : ''}
 
@@ -3192,7 +3473,7 @@
     openReviewFromOrder,
     selectDetailVariant: (skuId) => { state.detail.skuId = skuId; state.detail.qty = 1; renderMain(); },
     stepDetailQty: (delta) => {
-      const prod = state.products.find((p) => p.product_id === state.detail.productId);
+      const prod = getEffectiveProducts().find((p) => p.product_id === state.detail.productId);
       const curVar = prod && (prod.variants || []).find((v) => v.sku_id === state.detail.skuId);
       const maxStok = curVar ? getLiveStock(curVar.sku_id, curVar.stok_tersedia) : 99;
       state.detail.qty = Math.max(1, Math.min(Math.max(1, maxStok), state.detail.qty + delta));
@@ -3261,13 +3542,15 @@
     openVariantSheet,
     selectSheetVariant: (skuId) => { state.variantSheet.skuId = skuId; state.variantSheet.qty = 1; renderVariantSheet(); },
     stepSheetQty: (delta) => {
-      const prod = state.products.find((p) => p.product_id === state.variantSheet.productId);
+      const prod = getEffectiveProducts().find((p) => p.product_id === state.variantSheet.productId);
       const curVar = prod && (prod.variants || []).find((v) => v.sku_id === state.variantSheet.skuId);
       const maxStok = curVar ? getLiveStock(curVar.sku_id, curVar.stok_tersedia) : 99;
       state.variantSheet.qty = Math.max(1, Math.min(Math.max(1, maxStok), state.variantSheet.qty + delta));
       renderVariantSheet();
     },
     confirmVariantAdd,
+    toggleDummyLocal: () => { state.hideDummyLocal = !state.hideDummyLocal; renderMain(); },
+    simulateDummyOrderPaid,
     onImgErr,
     addToCart,
     updateCartQty,
