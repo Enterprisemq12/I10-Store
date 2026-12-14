@@ -1,5 +1,5 @@
 /* I10-Store Service Worker — Network-First Strategy + Push/Notifications */
-const CACHE_NAME = 'i10-store-nf-v1.2.2';
+const CACHE_NAME = 'i10-store-nf-v1.2.3';
 const APP_SHELL = ['./', './index.html', './app.js', './qris-helper.js', './manifest.json'];
 
 self.addEventListener('install', (event) => {
@@ -24,8 +24,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  const isFreshAsset = req.mode === 'navigate' || /\.(html|js|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
+  const netReq = isFreshAsset ? new Request(req.url, { cache: 'no-cache' }) : req;
+
   event.respondWith(
-    fetch(req)
+    fetch(netReq)
       .then((networkResp) => {
         if (networkResp && networkResp.status === 200) {
           const clone = networkResp.clone();
