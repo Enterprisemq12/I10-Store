@@ -568,6 +568,9 @@
     root.style.setProperty('--store-secondary', nextTheme.secondary);
     root.style.setProperty('--store-secondary-text', nextTheme.secondary_text);
     root.style.setProperty('--store-accent', nextTheme.accent);
+    const accHex = nextTheme.accent.replace('#', '');
+    const accLum = (parseInt(accHex.slice(0, 2), 16) * 299 + parseInt(accHex.slice(2, 4), 16) * 587 + parseInt(accHex.slice(4, 6), 16) * 114) / 1000;
+    root.style.setProperty('--store-accent-text', accLum > 145 ? nextTheme.secondary : '#FFFFFF');
     root.style.setProperty('--store-bg', nextTheme.bg);
     root.style.setProperty('--store-surface', nextTheme.surface);
     root.style.setProperty('--store-text-main', nextTheme.text_main);
@@ -781,12 +784,30 @@
   }
 
   function syncNavHighlight() {
+    const modalRoot = document.getElementById('store-modal-root');
+    const accountModalOpen = Boolean(modalRoot && !modalRoot.classList.contains('hidden') && (modalRoot.querySelector('#acct-nama') || modalRoot.querySelector('#mitra-portal-modal')));
     document.querySelectorAll('[data-nav-btn]').forEach((btn) => {
       const target = btn.getAttribute('data-nav-btn');
-      const isAct = target === state.view || (target === 'catalog' && state.view === 'detail');
-      btn.classList.toggle('store-nav-active', isAct);
-      btn.classList.toggle('store-nav-idle', !isAct);
+      const isAct = accountModalOpen
+        ? target === 'account'
+        : (target === state.view || (target === 'catalog' && state.view === 'detail'));
+      btn.classList.toggle('text-slate-500', !isAct);
+      btn.style.color = isAct ? 'var(--store-primary)' : '';
+      const ind = btn.querySelector('[data-nav-ind]');
+      if (ind) {
+        ind.classList.toggle('opacity-100', isAct);
+        ind.classList.toggle('opacity-0', !isAct);
+      }
     });
+  }
+
+  function ensureRootScrollUnlocked() {
+    const modalRoot = document.getElementById('store-modal-root');
+    const modalOpen = Boolean(modalRoot && !modalRoot.classList.contains('hidden'));
+    if (!modalOpen && !state.notifState.drawerOpen) {
+      document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
+    }
   }
 
   function getInitials(name) {
@@ -1228,7 +1249,7 @@
         </button>`;
       }
       if (mobBtn) {
-        mobBtn.innerHTML = `${svgIcon('user', 'w-5 h-5 shrink-0')}<span>Akun</span>`;
+        mobBtn.innerHTML = `<span data-nav-ind="account" class="absolute top-0 inset-x-4 h-0.5 rounded-full transition-opacity duration-200 opacity-0" style="background-color:var(--store-primary)"></span>${svgIcon('user', 'w-5 h-5 shrink-0')}<span>Akun</span>`;
       }
       return;
     }
@@ -1245,6 +1266,7 @@
     }
     if (mobBtn) {
       mobBtn.innerHTML = `
+        <span data-nav-ind="account" class="absolute top-0 inset-x-4 h-0.5 rounded-full transition-opacity duration-200 opacity-0" style="background-color:var(--store-primary)"></span>
         <span class="relative inline-flex">
           ${avatarHtml}
           ${hasActiveMitra ? '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" title="Kedai Mitra Aktif"></span>' : ''}
@@ -3232,7 +3254,7 @@
 
       <!-- CATEGORY DOCK UNPINNED (SIMETRIS KIRI-KANAN, ANTI-JITTER) -->
       <div class="relative z-10 w-full flex justify-center px-3 mb-2 ${showHero ? '-mt-7' : 'mt-4'}">
-        <div id="floating-cat-dock" class="w-fit max-w-full overflow-x-auto no-scrollbar rounded-full shadow-md border border-black/5 px-4 py-2.5 backdrop-blur-md transition-all duration-300" style="background: color-mix(in srgb, var(--store-surface) 94%, transparent)">
+        <div id="floating-cat-dock" class="w-fit max-w-full overflow-x-auto no-scrollbar rounded-full shadow-md border border-black/5 px-4 py-2.5 backdrop-blur-md transition-all duration-300" style="touch-action: pan-x pan-y; background: color-mix(in srgb, var(--store-surface) 94%, transparent)">
           <div class="flex items-center w-max mx-auto gap-2.5 sm:gap-5">
             ${symCats.map((c) => {
               const act = state.activeCategory === c.key;
@@ -4026,6 +4048,8 @@
   }
 
   function updateCartFabVisibility() {
+    ensureRootScrollUnlocked();
+    syncNavHighlight();
     const fab = document.getElementById('floating-cart-fab');
     if (!fab) return;
     const modalRoot = document.getElementById('store-modal-root');
