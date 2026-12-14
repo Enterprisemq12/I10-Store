@@ -213,6 +213,7 @@
     mitraLiveRef: null,
     trackedOrderPublicRef: null,
     notifState: { items: [], unreadCount: 0, drawerOpen: false },
+    mobileInputFocused: false,
     swRegistration: null,
     cart: [], // [{ product_id, sku_id, nama_produk, nama_varian, kategori, harga_jual, berat_gram, qty, foto_url }]
     profile: { nama: '', wa: '', email: '', alamat: '', kota: '', lat: '', lng: '' },
@@ -308,6 +309,37 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  /* ==================== KAMUS IKON VEKTOR RINGAN (< 2 KB) ==================== */
+  const SVG_ICONS = {
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    cart: '<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>',
+    home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+    package: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    locate: '<line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    note: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    store: '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/>',
+    bolt: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/>',
+    flask: '<path d="M9 3h6"/><path d="M10 3v6.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    sliders: '<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
+    star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    arrowRight: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    bike: '<circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
+  };
+
+  function svgIcon(name, cls) {
+    const body = SVG_ICONS[name] || SVG_ICONS.store;
+    return `<svg class="${cls || 'w-4 h-4 shrink-0'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   }
   function esc(str) {
     return escapeHtml(str);
@@ -719,18 +751,21 @@
   function updateCartBadges() {
     const count = state.cart.reduce((a, b) => a + b.qty, 0);
     const b1 = document.getElementById('header-cart-badge');
-    const b2 = document.getElementById('mobile-cart-badge');
+    const bFab = document.getElementById('fab-cart-badge');
     if (b1) b1.textContent = count;
-    if (b2) b2.textContent = count;
+    if (bFab) bFab.textContent = count;
     const catPill = document.getElementById('header-cart-cat-pill');
     if (catPill) {
       if (state.cart.length > 0 && state.cart[0].kategori) {
         catPill.textContent = '1 CO: ' + getCategoryDisplayName(state.cart[0].kategori);
-        catPill.classList.remove('hidden');
+        catPill.classList.remove('md:hidden');
+        catPill.classList.add('md:inline-flex');
       } else {
-        catPill.classList.add('hidden');
+        catPill.classList.add('md:hidden');
+        catPill.classList.remove('md:inline-flex');
       }
     }
+    updateCartFabVisibility();
   }
 
   function updateActiveOrdersBadges() {
@@ -826,6 +861,7 @@
     renderVariantSheet();
     const root = document.getElementById('store-modal-root');
     if (root) root.classList.remove('hidden');
+    renderFloatingFoodBar();
   }
 
   function renderVariantSheet() {
@@ -1180,24 +1216,41 @@
 
   function updateHeaderAuthSlot() {
     const slot = document.getElementById('header-auth-slot');
-    if (!slot) return;
+    const mobBtn = document.getElementById('mobile-nav-account-btn');
     const c = state.customer || getCustomerSession();
     state.customer = c;
+    const hasActiveMitra = Boolean(state.myMitra && String(state.myMitra.status_approval || '').toUpperCase() === 'AKTIF');
+
     if (!c || !c.id_pelanggan) {
-      slot.innerHTML = `<button type="button" onclick="window.I10Store.openAuthModal('login')" class="px-2.5 sm:px-3 py-2 rounded-xl border-2 i10-gold-border bg-white/10 hover:bg-white/20 text-xs font-black shadow flex items-center gap-1.5 cursor-pointer whitespace-nowrap" style="color:var(--store-accent)">
-        <i class="fas fa-user"></i><span class="hidden sm:inline">Daftar / Login</span>
-      </button>`;
+      if (slot) {
+        slot.innerHTML = `<button type="button" onclick="window.I10Store.openAuthModal('login')" class="px-3 py-2 rounded-xl border-2 i10-gold-border bg-white/10 hover:bg-white/20 text-xs font-extrabold shadow inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap" style="color:var(--store-accent)">
+          ${svgIcon('user', 'w-4 h-4 shrink-0')}<span>Daftar / Login</span>
+        </button>`;
+      }
+      if (mobBtn) {
+        mobBtn.innerHTML = `${svgIcon('user', 'w-5 h-5 shrink-0')}<span>Akun</span>`;
+      }
       return;
     }
     const shortName = String(c.nama || 'Akun').trim().split(/\s+/)[0].slice(0, 12);
     const avatarHtml = c.foto_url
       ? `<img src="${escapeHtml(c.foto_url)}" alt="${escapeHtml(c.nama)}" onerror="this.outerHTML='<span class=\\'w-6 h-6 rounded-full i10-grad border i10-gold-border flex items-center justify-center text-[10px] font-black\\' style=\\'color:var(--store-accent)\\'>${escapeHtml(getInitials(c.nama))}</span>'" class="w-6 h-6 rounded-full object-cover border i10-gold-border shrink-0" />`
       : `<span class="w-6 h-6 rounded-full i10-grad border i10-gold-border flex items-center justify-center text-[10px] font-black shrink-0" style="color:var(--store-accent)">${escapeHtml(getInitials(c.nama))}</span>`;
-    slot.innerHTML = `<button type="button" onclick="window.I10Store.openAccountSettingsModal()" class="pl-1.5 pr-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border i10-gold-border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap" style="color:var(--store-primary-text)">
-      ${avatarHtml}
-      <span class="hidden sm:inline max-w-[90px] truncate">${escapeHtml(shortName)}</span>
-      <span class="text-[10px] opacity-90">&#9662;</span>
-    </button>`;
+    if (slot) {
+      slot.innerHTML = `<button type="button" onclick="window.I10Store.openAccountSettingsModal()" class="pl-1.5 pr-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border i10-gold-border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap" style="color:var(--store-primary-text)">
+        ${avatarHtml}
+        <span class="max-w-[90px] truncate">${escapeHtml(shortName)}</span>
+        <span class="text-[10px] opacity-90">&#9662;</span>
+      </button>`;
+    }
+    if (mobBtn) {
+      mobBtn.innerHTML = `
+        <span class="relative inline-flex">
+          ${avatarHtml}
+          ${hasActiveMitra ? '<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" title="Kedai Mitra Aktif"></span>' : ''}
+        </span>
+        <span class="max-w-[64px] truncate">${escapeHtml(shortName)}</span>`;
+    }
   }
 
   function compressAvatar256(file) {
@@ -1260,6 +1313,7 @@
     renderAuthModal();
     const root = document.getElementById('store-modal-root');
     if (root) root.classList.remove('hidden');
+    renderFloatingFoodBar();
   }
 
   function renderAuthOtpBoxesHtml() {
@@ -1750,6 +1804,7 @@
     renderAccountSettingsModal();
     const root = document.getElementById('store-modal-root');
     if (root) root.classList.remove('hidden');
+    renderFloatingFoodBar();
   }
 
   function renderAccountSettingsModal() {
@@ -1852,11 +1907,11 @@
           <!-- KEDAI MAKANAN MITRA (PORTAL KEDAI SAYA) -->
           <div class="rounded-2xl p-3.5 bg-amber-50/90 border-2 border-amber-300 flex items-center justify-between gap-3">
             <div class="min-w-0">
-              <div class="text-xs font-black text-[#800000]"><i class="fas fa-store mr-1.5"></i>${state.myMitra ? 'Kelola Kedai Makanan Saya' : 'Buka Kedai Makanan Mitra'}</div>
+              <div class="text-xs font-extrabold text-[#800000] font-display">${state.myMitra ? 'Kelola Kedai Makanan Saya' : 'Buka Kedai Makanan Mitra'}</div>
               <div class="text-[11px] text-amber-950/80 truncate">${state.myMitra ? (escapeHtml(state.myMitra.nama_lapak) + ' • Status: ' + escapeHtml(state.myMitra.status_approval)) : 'Jualan menu makanan di ekosistem I10-Store'}</div>
             </div>
-            <button type="button" onclick="window.I10Store.openMitraPortal()" class="px-3.5 py-2 rounded-xl i10-grad text-[#FFD700] text-[11px] font-black shadow cursor-pointer shrink-0">
-              ${state.myMitra ? '🏪 Kelola Kedai Saya' : '🏪 Buka Kedai Makanan'}
+            <button type="button" onclick="window.I10Store.openMitraPortal()" class="px-3.5 py-2 rounded-xl i10-grad text-[#FFD700] text-[11px] font-extrabold shadow inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
+              ${svgIcon('store', 'w-4 h-4 shrink-0')}<span>${state.myMitra ? 'Kelola Kedai Saya' : 'Buka Kedai Makanan'}</span>
             </button>
           </div>
 
@@ -2604,6 +2659,7 @@
       </div>
     `;
     root.classList.remove('hidden');
+    renderFloatingFoodBar();
 
     if (qrisResult.ok) {
       setTimeout(() => {
@@ -2930,6 +2986,7 @@
   /* ==================== RENDERERS ==================== */
 
   function openView(v) {
+    closeNotifDropdown();
     state.view = v;
     if (v === 'chat') bindChatStream();
     if (v === 'track' && !state.trackedOrderId && state.myOrders[0]) {
@@ -2937,19 +2994,35 @@
       return;
     }
     renderMain();
+    renderFloatingFoodBar();
+  }
+
+  function goHome() {
+    closeNotifDropdown();
+    closeModal();
+    state.view = 'catalog';
+    renderMain();
+    renderFloatingFoodBar();
+  }
+
+  function openMobileAccount() {
+    closeNotifDropdown();
+    if (state.customer && state.customer.id_pelanggan) openAccountSettingsModal();
+    else openAuthModal('login');
   }
 
   function closeModal() {
     clearInterval(state.countdownTimer);
     clearAccountOtpTimer();
     clearAuthOtpTimer();
-    state.notifState.drawerOpen = false;
+    closeNotifDropdown();
     const root = document.getElementById('store-modal-root');
     if (root) { root.innerHTML = ''; root.classList.add('hidden'); }
     renderFloatingFoodBar();
   }
 
   function openCartModal() {
+    closeNotifDropdown();
     renderCartModal();
     const root = document.getElementById('store-modal-root');
     if (root) root.classList.remove('hidden');
@@ -3126,9 +3199,9 @@
 
     return `
       ${previewAllowed ? `
-        <div class="rounded-xl px-3.5 py-2 border flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold ${state.hideDummyLocal ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-amber-50 border-amber-300 text-amber-950'}">
-          <span><i class="fas fa-flask text-[#800000] mr-1.5"></i>${state.hideDummyLocal ? 'Data Contoh Preview Disembunyikan' : 'Mode Preview Aktif (Menampilkan Data Contoh)'}</span>
-          <button type="button" onclick="window.I10Store.toggleDummyLocal()" class="px-2.5 py-1 rounded-lg text-[10px] font-black cursor-pointer ${state.hideDummyLocal ? 'store-btn-primary' : 'bg-amber-200 hover:bg-amber-300 text-amber-950'}">
+        <div class="rounded-xl px-3.5 py-2 border flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold ${state.hideDummyLocal ? 'bg-slate-100 border-slate-200 text-slate-600' : 'bg-amber-50 border-amber-300 text-amber-950'}">
+          <span class="inline-flex items-center gap-2">${svgIcon('flask', 'w-4 h-4 shrink-0 text-[#800000]')}<span>${state.hideDummyLocal ? 'Data Contoh Preview Disembunyikan' : 'Mode Preview Aktif (Menampilkan Data Contoh)'}</span></span>
+          <button type="button" onclick="window.I10Store.toggleDummyLocal()" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold cursor-pointer ${state.hideDummyLocal ? 'store-btn-primary' : 'bg-amber-200 hover:bg-amber-300 text-amber-950'}">
             ${state.hideDummyLocal ? 'Tampilkan Contoh' : 'Sembunyikan Contoh'}
           </button>
         </div>
@@ -3141,18 +3214,18 @@
         <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-1.5 mb-1.5">
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full store-badge-accent text-[10px] font-black">
-                <i class="fas fa-bolt"></i><span>RESMI EKOSISTEM USAHA MQ12</span>
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full store-badge-accent text-[10px] font-extrabold">
+                ${svgIcon('bolt', 'w-3.5 h-3.5 shrink-0')}<span>RESMI EKOSISTEM USAHA MQ12</span>
               </span>
-              ${tokoStatus !== 'BUKA' ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">TOKO ${esc(tokoStatus)}</span>` : ''}
+              ${tokoStatus !== 'BUKA' ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">TOKO ${esc(tokoStatus)}</span>` : ''}
             </div>
-            <h2 class="text-sm sm:text-lg font-black leading-snug drop-shadow-xs">${esc(bannerMsg)}</h2>
-            <div class="text-[11px] opacity-90 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span><i class="fas fa-clock mr-1" style="color:var(--store-accent)"></i>${esc(hoursMsg)}</span>
-              <span><i class="fas fa-shield-halved mr-1" style="color:var(--store-accent)"></i>Stok Realtime &amp; QRIS Dinamis</span>
+            <h2 class="text-sm sm:text-lg font-display font-extrabold leading-snug drop-shadow-xs">${esc(bannerMsg)}</h2>
+            <div class="text-[11px] opacity-90 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="inline-flex items-center gap-1.5">${svgIcon('clock', 'w-3.5 h-3.5 shrink-0')}<span>${esc(hoursMsg)}</span></span>
+              <span class="inline-flex items-center gap-1.5">${svgIcon('shield', 'w-3.5 h-3.5 shrink-0')}<span>Stok Realtime &amp; QRIS Dinamis</span></span>
             </div>
           </div>
-          ${state.cart.length > 0 ? `<div class="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white/15 border i10-gold-border text-[11px] font-extrabold shrink-0" style="color:var(--store-accent)">Keranjang Aktif: ${esc(getCategoryDisplayName(state.cart[0].kategori))} (${state.cart.reduce((a, b) => a + b.qty, 0)} item)</div>` : ''}
+          ${state.cart.length > 0 ? `<div class="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white/15 border i10-gold-border text-[11px] font-extrabold shrink-0 tabular-nums" style="color:var(--store-accent)">Keranjang Aktif: ${esc(getCategoryDisplayName(state.cart[0].kategori))} (${state.cart.reduce((a, b) => a + b.qty, 0)} item)</div>` : ''}
         </div>
       </section>
       ` : ''}
@@ -3179,32 +3252,32 @@
         <!-- BAR LOKASI ANTAR ALA GOFOOD -->
         <section class="store-surface rounded-2xl p-3.5 shadow-sm border border-black/10 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-8 h-8 rounded-xl i10-grad text-[#FFD700] flex items-center justify-center text-xs shrink-0"><i class="fas fa-location-dot"></i></span>
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <span class="w-8 h-8 rounded-xl i10-grad text-[#FFD700] flex items-center justify-center shrink-0">${svgIcon('pin', 'w-4 h-4 shrink-0')}</span>
               <div class="min-w-0">
                 <div class="text-[10px] font-extrabold uppercase store-text-muted">Lokasi Antar Makanan</div>
-                <div class="text-xs font-black store-text-main truncate">${state.foodLocation.label ? esc(state.foodLocation.label) : 'Belum dipilih — cek jarak & estimasi ongkir'}</div>
+                <div class="text-xs font-extrabold store-text-main truncate">${state.foodLocation.label ? esc(state.foodLocation.label) : 'Belum dipilih — cek jarak & estimasi ongkir'}</div>
               </div>
             </div>
-            <button type="button" onclick="window.I10Store.detectFoodGpsLocation()" ${state.foodLocation.loading ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl store-btn-primary text-[11px] font-black shadow-xs cursor-pointer shrink-0">
-              <i class="fas ${state.foodLocation.loading ? 'fa-spinner fa-spin' : 'fa-crosshairs'} mr-1"></i>📍 Gunakan Lokasi Saya
+            <button type="button" onclick="window.I10Store.detectFoodGpsLocation()" ${state.foodLocation.loading ? 'disabled' : ''} class="px-3 py-2 rounded-xl store-btn-primary text-xs font-extrabold shadow-xs inline-flex items-center justify-center gap-2 cursor-pointer shrink-0">
+              ${svgIcon('locate', 'w-4 h-4 shrink-0')}<span>${state.foodLocation.loading ? 'Mencari...' : 'Gunakan Lokasi Saya'}</span>
             </button>
           </div>
-          <form onsubmit="window.I10Store.searchFoodRegionLocation(event)" class="flex gap-2">
-            <input type="text" id="food-region-input" value="${esc(state.foodLocation.label || '')}" placeholder="Ketik Kecamatan / Desa (contoh: Peterongan, Jombang)..." class="flex-1 px-3 py-1.5 rounded-xl bg-black/[0.03] border border-black/10 text-xs font-bold store-text-main focus:outline-none" />
-            <button type="submit" class="px-3.5 py-1.5 rounded-xl store-btn-secondary text-[11px] font-black cursor-pointer shrink-0">Cek Wilayah</button>
+          <form onsubmit="window.I10Store.searchFoodRegionLocation(event)" class="flex items-center gap-2">
+            <input type="text" id="food-region-input" value="${esc(state.foodLocation.label || '')}" placeholder="Ketik Kecamatan / Desa (contoh: Peterongan, Jombang)..." class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/[0.03] border border-black/10 text-xs font-medium store-text-main focus:outline-none" />
+            <button type="submit" class="shrink-0 px-3.5 py-2 rounded-xl store-btn-secondary text-sm font-bold cursor-pointer">Cek Wilayah</button>
           </form>
           ${foodShipCheck ? `
             <div class="rounded-xl px-3 py-2 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${foodShipCheck.allowed ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-amber-50 border border-amber-300 text-amber-900'}">
               ${foodShipCheck.allowed
-                ? `<span><i class="fas fa-motorcycle mr-1"></i>Jarak ~<strong>${foodDistSampleKm.toFixed(1)} km</strong> &bull; Est. ${Math.max(15, Math.round(12 + foodDistSampleKm * 3))} mnt &bull; Ongkir awal <strong>${esc(rp(foodShipCheck.fee))}</strong></span>`
-                : `<span><i class="fas fa-triangle-exclamation mr-1"></i>${esc(foodShipCheck.reason)}</span><span class="px-2 py-0.5 rounded bg-amber-200 text-amber-950 font-black">Ambil Sendiri (Rp 0)</span>`}
+                ? `<span class="inline-flex items-center gap-1.5 tabular-nums">${svgIcon('bike', 'w-4 h-4 shrink-0')}<span>Jarak ~<strong>${foodDistSampleKm.toFixed(1)} km</strong> &bull; Est. ${Math.max(15, Math.round(12 + foodDistSampleKm * 3))} mnt &bull; Ongkir awal <strong>${esc(rp(foodShipCheck.fee))}</strong></span></span>`
+                : `<span class="inline-flex items-center gap-1.5">${svgIcon('alert', 'w-4 h-4 shrink-0')}<span>${esc(foodShipCheck.reason)}</span></span><span class="px-2 py-0.5 rounded bg-amber-200 text-amber-950 font-extrabold">Ambil Sendiri (Rp 0)</span>`}
             </div>
           ` : ''}
           ${foodSubCats.length > 0 ? `
             <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
-              <button type="button" onclick="window.I10Store.setFoodSubCategory('ALL')" class="px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer ${state.foodSubCategory === 'ALL' ? 'store-btn-primary shadow-xs' : 'bg-black/5 store-text-muted'}">Semua Menu</button>
-              ${foodSubCats.map((sc) => `<button type="button" onclick="window.I10Store.setFoodSubCategory('${esc(sc)}')" class="px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer ${state.foodSubCategory === sc ? 'store-btn-primary shadow-xs' : 'bg-black/5 store-text-muted'}">${esc(sc)}</button>`).join('')}
+              <button type="button" onclick="window.I10Store.setFoodSubCategory('ALL')" class="px-3 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap cursor-pointer ${state.foodSubCategory === 'ALL' ? 'store-btn-primary shadow-xs' : 'bg-black/5 store-text-muted'}">Semua Menu</button>
+              ${foodSubCats.map((sc) => `<button type="button" onclick="window.I10Store.setFoodSubCategory('${esc(sc)}')" class="px-3 py-1 rounded-full text-[11px] font-extrabold whitespace-nowrap cursor-pointer ${state.foodSubCategory === sc ? 'store-btn-primary shadow-xs' : 'bg-black/5 store-text-muted'}">${esc(sc)}</button>`).join('')}
             </div>
           ` : ''}
         </section>
@@ -3269,7 +3342,7 @@
             const ratingAvg = Number(p.rating_avg) || 0;
             const soldLabel = formatTerjualKategori(p.canonical_category, p.total_terjual);
             const ratingBadgeHtml = ratingCount > 0
-              ? `<span class="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-amber-700">&#11088; ${ratingAvg.toFixed(1)} <span class="text-slate-400 font-bold">(${ratingCount})</span></span>`
+              ? `<span class="inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-700 tabular-nums">${svgIcon('star', 'w-3 h-3 shrink-0 fill-amber-400 text-amber-500')}<span>${ratingAvg.toFixed(1)}</span> <span class="text-slate-400 font-bold">(${ratingCount})</span></span>`
               : '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 text-[#000080] text-[9px] font-extrabold border border-blue-100">Produk Baru</span>';
 
             return `
@@ -3279,37 +3352,37 @@
                     ${p.foto_url
                       ? `<img src="${esc(p.foto_url)}" alt="${esc(p.nama_produk)}" data-fb-icon="${esc(catMeta.icon)}" data-fb-name="${esc(p.nama_produk)}" onerror="window.I10Store.onImgErr(this)" class="w-full h-full object-cover" loading="lazy" />`
                       : buildFallbackThumbHtml(catMeta.icon, p.nama_produk)}
-                    <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-black store-btn-secondary shadow-xs">${esc(getCategoryDisplayName(p.canonical_category))}</span>
-                    ${p.is_dummy ? '<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-amber-400/95 text-[#000080] shadow-xs">Preview</span>' : ''}
+                    <span class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-extrabold store-btn-secondary shadow-xs">${esc(getCategoryDisplayName(p.canonical_category))}</span>
+                    ${p.is_dummy ? '<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-amber-400/95 text-[#000080] shadow-xs">Preview</span>' : ''}
                   </div>
                   <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="p-2.5 space-y-1.5 cursor-pointer">
-                    ${isFoodItem ? `<div class="text-[10px] font-extrabold text-[#800000] truncate"><i class="fas fa-store mr-1"></i>${esc(p.nama_lapak || 'Toko Resmi MQ12')}${foodItemDistKm > 0 ? ` &bull; <span class="text-slate-500">${foodItemDistKm.toFixed(1)} km</span>` : ''}</div>` : ''}
+                    ${isFoodItem ? `<div class="text-[10px] font-extrabold text-[#800000] inline-flex items-center gap-1 max-w-full truncate">${svgIcon('store', 'w-3 h-3 shrink-0')}<span class="truncate">${esc(p.nama_lapak || 'Toko Resmi MQ12')}${foodItemDistKm > 0 ? ` • ${foodItemDistKm.toFixed(1)} km` : ''}</span></div>` : ''}
                     <h3 class="text-xs font-bold store-text-main line-clamp-2 leading-snug min-h-[32px]">${esc(p.nama_produk)}</h3>
-                    <div class="text-sm font-black store-price">${esc(rp(p.harga_mulai || firstVar.harga_jual))}</div>
+                    <div class="text-sm font-extrabold store-price tabular-nums">${esc(rp(p.harga_mulai || firstVar.harga_jual))}</div>
                     <div class="flex flex-wrap items-center justify-between gap-1">
                       ${ratingBadgeHtml}
-                      <span class="text-[10px] font-semibold store-text-muted">${esc(soldLabel)}</span>
+                      <span class="text-[10px] font-medium store-text-muted tabular-nums">${esc(soldLabel)}</span>
                     </div>
-                    <div>${ctxBadgeHtml}</div>
+                    <div class="tabular-nums">${ctxBadgeHtml}</div>
                   </div>
                 </div>
                 <div class="px-2.5 pb-2.5 pt-1">
                   ${isVariantProduct ? `
-                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.openVariantSheet('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'store-btn-secondary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
-                      <i class="fas fa-sliders mr-1"></i>${totalLiveStok > 0 ? 'Pilih Varian' : 'Stok Habis'}
+                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.openVariantSheet('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${totalLiveStok > 0 ? 'store-btn-secondary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
+                      ${svgIcon('sliders', 'w-3.5 h-3.5 shrink-0')}<span>${totalLiveStok > 0 ? 'Pilih Varian' : 'Stok Habis'}</span>
                     </button>
                   ` : (isFoodItem && foodQtyInCart > 0 && !lapakClosed ? `
                     <div class="space-y-1.5">
                       <div class="flex items-center justify-between gap-1 bg-black/[0.04] rounded-lg p-1">
-                        <button type="button" onclick="window.I10Store.updateCartQty('${esc(firstVar.sku_id)}', -1)" class="w-7 h-7 rounded-md bg-white border border-slate-300 text-xs font-black cursor-pointer">-</button>
-                        <span class="text-xs font-black store-text-main">${foodQtyInCart}</span>
-                        <button type="button" onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-7 h-7 rounded-md store-btn-primary text-xs font-black cursor-pointer">+</button>
+                        <button type="button" onclick="window.I10Store.updateCartQty('${esc(firstVar.sku_id)}', -1)" class="w-7 h-7 rounded-md bg-white border border-slate-300 text-xs font-extrabold cursor-pointer">-</button>
+                        <span class="text-xs font-extrabold store-text-main tabular-nums">${foodQtyInCart}</span>
+                        <button type="button" onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-7 h-7 rounded-md store-btn-primary text-xs font-extrabold cursor-pointer">+</button>
                       </div>
-                      <button type="button" onclick="window.I10Store.promptFoodItemNote('${esc(p.product_id)}')" class="w-full py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[10px] font-black text-amber-900 cursor-pointer">📝 Catatan</button>
+                      <button type="button" onclick="window.I10Store.promptFoodItemNote('${esc(p.product_id)}')" class="w-full py-1.5 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[10px] font-extrabold text-amber-900 inline-flex items-center justify-center gap-1.5 cursor-pointer">${svgIcon('note', 'w-3.5 h-3.5 shrink-0')}<span>Catatan</span></button>
                     </div>
                   ` : `
-                    <button type="button" ${(totalLiveStok <= 0 || lapakClosed) ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${(totalLiveStok > 0 && !lapakClosed) ? 'store-btn-primary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
-                      <i class="fas fa-plus mr-1"></i>${lapakClosed ? 'Kedai Tutup' : (totalLiveStok > 0 ? (isFoodItem ? 'Tambah' : 'Keranjang') : 'Habis')}
+                    <button type="button" ${(totalLiveStok <= 0 || lapakClosed) ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${(totalLiveStok > 0 && !lapakClosed) ? 'store-btn-primary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
+                      ${svgIcon('plus', 'w-3.5 h-3.5 shrink-0')}<span>${lapakClosed ? 'Kedai Tutup' : (totalLiveStok > 0 ? (isFoodItem ? 'Tambah' : 'Keranjang') : 'Habis')}</span>
                     </button>
                   `)}
                 </div>
@@ -3749,6 +3822,7 @@
     } else {
       main.innerHTML = renderCatalogView();
     }
+    renderFloatingFoodBar();
   }
 
   /* ==================== BOOTSTRAP ==================== */
@@ -3778,7 +3852,44 @@
       const ro = new ResizeObserver(syncHeaderHeightVar);
       ro.observe(hdr);
     }
-    window.addEventListener('resize', syncHeaderHeightVar);
+    window.addEventListener('resize', () => { syncHeaderHeightVar(); updateCartFabVisibility(); });
+
+    // Safari iOS Pinch-Zoom Guard (ringan, tanpa non-passive touchmove pada document)
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach((evName) => {
+      document.addEventListener(evName, (e) => { e.preventDefault(); }, { passive: false });
+    });
+
+    // Sembunyikan FAB Keranjang saat kolom ketik fokus di mobile (anti dorongan keyboard)
+    const isTextInputEl = (el) => {
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'textarea' || tag === 'select') return true;
+      if (tag === 'input') {
+        const tp = String(el.type || 'text').toLowerCase();
+        return ['text', 'search', 'email', 'tel', 'number', 'password', 'url'].includes(tp);
+      }
+      return false;
+    };
+    document.addEventListener('focusin', (e) => {
+      if (isTextInputEl(e.target)) {
+        state.mobileInputFocused = true;
+        updateCartFabVisibility();
+      }
+    });
+    document.addEventListener('focusout', (e) => {
+      if (isTextInputEl(e.target)) {
+        state.mobileInputFocused = false;
+        setTimeout(updateCartFabVisibility, 120);
+      }
+    });
+
+    // Tutup dropdown notifikasi saat klik di luar
+    document.addEventListener('click', (e) => {
+      if (!state.notifState.drawerOpen) return;
+      const wrap = document.getElementById('header-notif-wrap');
+      if (wrap && !wrap.contains(e.target)) closeNotifDropdown();
+    });
+
     initFirebase();
 
     if ('serviceWorker' in navigator) {
@@ -3914,18 +4025,33 @@
     addToCart(productId, note);
   }
 
+  function updateCartFabVisibility() {
+    const fab = document.getElementById('floating-cart-fab');
+    if (!fab) return;
+    const modalRoot = document.getElementById('store-modal-root');
+    const modalOpen = Boolean(modalRoot && !modalRoot.classList.contains('hidden'));
+    const foodBar = document.getElementById('floating-food-checkout-bar');
+    const foodBarActive = Boolean(foodBar && !foodBar.classList.contains('hidden'));
+    const isMobile = typeof global.innerWidth === 'number' && global.innerWidth < 768;
+    const inSubView = state.view !== 'catalog';
+    const shouldHide = modalOpen || state.notifState.drawerOpen || foodBarActive || inSubView || (isMobile && state.mobileInputFocused);
+    fab.classList.toggle('hidden', shouldHide);
+  }
+
   function renderFloatingFoodBar() {
     const bar = document.getElementById('floating-food-checkout-bar');
-    if (!bar) return;
+    if (!bar) { updateCartFabVisibility(); return; }
     const modalRoot = document.getElementById('store-modal-root');
     const modalOpen = modalRoot && !modalRoot.classList.contains('hidden');
     const hasFood = state.cart.length > 0 && state.cart[0].kategori === 'F&B';
 
     const chatBtn = document.querySelector('[data-floating-chat-widget]');
-    if (!hasFood || modalOpen || state.view === 'chat') {
+    if (chatBtn) { chatBtn.classList.add('hidden', 'md:flex'); }
+    if (!hasFood || modalOpen || state.view !== 'catalog' || state.notifState.drawerOpen) {
       bar.className = 'hidden';
       bar.innerHTML = '';
       if (chatBtn) { chatBtn.classList.remove('bottom-20'); }
+      updateCartFabVisibility();
       return;
     }
 
@@ -3938,17 +4064,18 @@
     bar.innerHTML = `
       <button type="button" onclick="window.I10Store.openCartModal()" class="w-full px-4 py-3 rounded-2xl i10-grad text-white border-2 i10-gold-border shadow-2xl flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition-transform">
         <div class="flex items-center gap-2.5 min-w-0 text-left">
-          <span class="px-2.5 py-1 rounded-xl store-badge-accent text-xs font-black shrink-0">${totalQty} Item</span>
+          <span class="px-2.5 py-1 rounded-xl store-badge-accent text-xs font-extrabold shrink-0 tabular-nums">${totalQty} Item</span>
           <div class="min-w-0">
-            <div class="text-xs font-black truncate">${esc(lapakNama)}</div>
+            <div class="text-xs font-display font-extrabold truncate">${esc(lapakNama)}</div>
             <div class="text-[10px] opacity-85 truncate">Klik untuk checkout Makanan</div>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <span class="text-sm font-black text-[#FFD700]">${esc(rp(subtotal))}</span>
-          <i class="fas fa-arrow-right text-xs text-[#FFD700]"></i>
+          <span class="text-sm font-display font-extrabold text-[#FFD700] tabular-nums">${esc(rp(subtotal))}</span>
+          ${svgIcon('arrowRight', 'w-4 h-4 shrink-0 text-[#FFD700]')}
         </div>
       </button>`;
+    updateCartFabVisibility();
   }
 
   /* ==================== USAHA NOTIFICATION MANAGER (BELL) ==================== */
@@ -4070,42 +4197,50 @@
     UsahaNotificationManager.bindTargets(keys);
   }
 
+  function closeNotifDropdown() {
+    state.notifState.drawerOpen = false;
+    const panel = document.getElementById('notif-dropdown-panel');
+    if (panel) { panel.classList.add('hidden'); panel.innerHTML = ''; }
+    updateCartFabVisibility();
+  }
+
   function openNotifDrawer() {
+    if (state.notifState.drawerOpen) { closeNotifDropdown(); return; }
     state.notifState.drawerOpen = true;
     renderNotifDrawer();
-    const root = document.getElementById('store-modal-root');
-    if (root) root.classList.remove('hidden');
+    const panel = document.getElementById('notif-dropdown-panel');
+    if (panel) panel.classList.remove('hidden');
     renderFloatingFoodBar();
   }
 
   function renderNotifDrawer() {
-    const root = document.getElementById('store-modal-root');
-    if (!root) return;
+    const panel = document.getElementById('notif-dropdown-panel');
+    if (!panel) return;
     const items = state.notifState.items || [];
     const notifSupported = typeof Notification !== 'undefined';
-    const permText = !notifSupported ? 'Tidak didukung (iOS/Safari)' : (Notification.permission === 'granted' ? 'Aktif' : 'Belum diizinkan');
+    const permText = !notifSupported ? 'Safari iOS' : (Notification.permission === 'granted' ? 'Aktif' : 'Belum diizinkan');
 
-    root.innerHTML = `
-      <div class="w-full max-w-md store-surface rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
-        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+    panel.innerHTML = `
+      <div class="max-h-[75vh] flex flex-col">
+        <div class="i10-grad text-white p-3.5 flex items-center justify-between border-b-2 i10-gold-border">
           <div>
-            <div class="text-[10px] font-black text-[#FFD700] uppercase">Pusat Notifikasi Realtime</div>
-            <h3 class="text-sm font-black"><i class="fas fa-bell mr-1.5"></i>Notifikasi (${state.notifState.unreadCount} belum dibaca)</h3>
+            <div class="text-[10px] font-extrabold text-[#FFD700] uppercase">Pusat Notifikasi Realtime</div>
+            <h3 class="text-sm font-display font-extrabold inline-flex items-center gap-1.5">${svgIcon('bell', 'w-4 h-4 shrink-0')}<span>Notifikasi (${state.notifState.unreadCount} baru)</span></h3>
           </div>
-          <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center cursor-pointer"><i class="fas fa-times"></i></button>
+          <button type="button" onclick="window.I10Store.closeNotifDropdown()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 inline-flex items-center justify-center cursor-pointer">${svgIcon('x', 'w-4 h-4 shrink-0')}</button>
         </div>
-        <div class="p-3 bg-black/[0.02] border-b border-black/10 flex flex-wrap items-center justify-between gap-2">
-          <button type="button" onclick="window.I10Store.enableAndTestNotifSound()" class="px-3 py-1.5 rounded-xl store-btn-secondary text-[11px] font-black cursor-pointer">
-            <i class="fas fa-volume-high mr-1"></i>Aktifkan Notif &amp; Tes Suara (${esc(permText)})
+        <div class="p-2.5 bg-black/[0.02] border-b border-black/10 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onclick="window.I10Store.enableAndTestNotifSound()" class="px-2.5 py-1.5 rounded-xl store-btn-secondary text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+            ${svgIcon('volume', 'w-3.5 h-3.5 shrink-0')}<span>Notif &amp; Tes Suara (${esc(permText)})</span>
           </button>
-          ${state.notifState.unreadCount > 0 ? `<button type="button" onclick="window.I10Store.markAllNotifsRead()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black cursor-pointer">Tandai Dibaca</button>` : ''}
+          ${state.notifState.unreadCount > 0 ? `<button type="button" onclick="window.I10Store.markAllNotifsRead()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold cursor-pointer">Tandai Dibaca</button>` : ''}
         </div>
         <div class="p-3 overflow-y-auto space-y-2 flex-1">
-          ${!state.customer ? '<div class="p-6 text-center text-xs store-text-muted font-bold">Silakan Login terlebih dahulu untuk menerima notifikasi pesanan &amp; kedai secara realtime.</div>' : (items.length === 0 ? '<div class="p-6 text-center text-xs store-text-muted font-bold">Belum ada notifikasi baru.</div>' : items.map((n) => `
-            <div class="p-3 rounded-2xl border ${n.is_read ? 'bg-white border-gray-100 opacity-75' : 'bg-amber-50/80 border-amber-300'} space-y-1">
+          ${!state.customer ? '<div class="p-5 text-center text-xs store-text-muted font-bold">Silakan Login terlebih dahulu untuk menerima notifikasi pesanan &amp; kedai secara realtime.</div>' : (items.length === 0 ? '<div class="p-5 text-center text-xs store-text-muted font-bold">Belum ada notifikasi baru.</div>' : items.map((n) => `
+            <div class="p-3 rounded-xl border ${n.is_read ? 'bg-white border-gray-100 opacity-75' : 'bg-amber-50/80 border-amber-300'} space-y-1">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-black store-text-main">${esc(n.title)}</span>
-                <span class="text-[9px] font-bold store-text-muted shrink-0">${esc(n.created_at_wib || '')}</span>
+                <span class="text-xs font-extrabold store-text-main">${esc(n.title)}</span>
+                <span class="text-[9px] font-bold store-text-muted shrink-0 tabular-nums">${esc(n.created_at_wib || '')}</span>
               </div>
               <div class="text-[11px] store-text-muted leading-snug">${esc(n.body)}</div>
             </div>
@@ -4161,6 +4296,7 @@
         state.myMitraWallet = res.wallet || state.myMitraWallet;
         bindMyMitraRealtime(res.merchant.id_lapak);
         syncCustomerNotifications();
+        updateHeaderAuthSlot();
       }
     } catch (e) {}
   }
@@ -4220,8 +4356,8 @@
             <input type="text" id="mitra-jam" value="${esc((m && m.jam_operasional) || '08:00 - 20:00 WIB')}" placeholder="Jam Operasional" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
           </div>
           <div class="flex gap-2">
-            <input type="text" id="mitra-gps" required value="${esc((m && m.koordinat_gps) || '')}" placeholder="Koordinat GPS (-7.xxxx, 112.xxxx) *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold" />
-            <button type="button" onclick="window.I10Store.detectMitraGps()" class="px-3 py-2 rounded-xl store-btn-secondary text-[11px] font-black cursor-pointer shrink-0">📍 GPS</button>
+            <input type="text" id="mitra-gps" required value="${esc((m && m.koordinat_gps) || '')}" placeholder="Koordinat GPS (-7.xxxx, 112.xxxx) *" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold" />
+            <button type="button" onclick="window.I10Store.detectMitraGps()" class="px-3 py-2 rounded-xl store-btn-secondary text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0">${svgIcon('locate', 'w-4 h-4 shrink-0')}<span>GPS</span></button>
           </div>
           <input type="text" id="mitra-rek" required value="${esc((m && m.info_rekening_pencairan) || '')}" placeholder="Info Rekening Pencairan (Bank - No.Rek - A.n) *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
           <button type="submit" ${mm.saving ? 'disabled' : ''} class="w-full py-3 rounded-xl i10-grad text-[#FFD700] text-xs font-black shadow cursor-pointer">
@@ -4490,8 +4626,11 @@
 
   global.I10Store = {
     openView,
+    goHome,
+    openMobileAccount,
     openCartModal,
     closeModal,
+    closeNotifDropdown,
     setCategory: (c) => {
       state.activeCategory = c;
       if (c !== 'F&B') state.foodSubCategory = 'ALL';

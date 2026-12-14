@@ -2,13 +2,27 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>I10 Store — Ekosistem Usaha MQ12</title>
   <meta name="theme-color" content="#800000" />
   <link rel="manifest" href="./manifest.json" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['var(--font-sans)'],
+            display: ['var(--font-display)']
+          }
+        }
+      }
+    };
+  </script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&family=Roboto:wght@400;500;700&display=swap" />
   <!-- Firebase Compat SDK v10 -->
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
@@ -17,6 +31,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
     :root {
+      --font-display: 'Plus Jakarta Sans', 'Roboto', 'Helvetica Neue', Arial, sans-serif;
+      --font-sans: 'Roboto', 'Helvetica Neue', Arial, sans-serif;
       --store-primary: #800000;
       --store-primary-text: #FFD700;
       --store-secondary: #000080;
@@ -32,11 +48,39 @@
       --i10-secondary: var(--store-secondary);
       --i10-accent: var(--store-accent);
     }
+    html, body {
+      touch-action: pan-x pan-y;
+      overscroll-behavior-y: contain;
+      -webkit-text-size-adjust: 100%;
+      overflow-x: hidden;
+      max-width: 100vw;
+    }
+    html, body, button, input, select, textarea {
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    button, a, input, select, textarea, [role="button"] {
+      touch-action: manipulation;
+    }
     body {
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
       background-color: var(--store-bg);
       color: var(--store-text-main);
       -webkit-tap-highlight-color: transparent;
+    }
+    h1, h2, h3, .font-display, .store-price, #store-brand-name {
+      font-family: var(--font-display);
+      letter-spacing: -0.015em;
+    }
+    .store-price, .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 767px) {
+      input[type="text"], input[type="search"], input[type="email"], input[type="tel"], input[type="number"], select, textarea {
+        font-size: 16px !important;
+        line-height: 1.4;
+        min-height: 42px;
+      }
     }
     .i10-grad {
       background: linear-gradient(135deg, var(--store-primary) 0%, var(--store-secondary) 100%);
@@ -70,51 +114,58 @@
     <div class="max-w-6xl mx-auto px-3 md:px-4 py-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2 md:gap-4">
         <!-- Brand / Logo -->
-        <button type="button" onclick="window.I10Store.openView('catalog')" class="flex items-center gap-2.5 min-w-0 text-left cursor-pointer shrink-0">
-          <div class="w-9 h-9 rounded-xl bg-white/15 border i10-gold-border flex items-center justify-center font-black text-sm shadow-inner shrink-0" style="color:var(--store-accent)">
+        <button type="button" onclick="window.I10Store.goHome()" class="flex items-center gap-2.5 min-w-0 text-left cursor-pointer flex-1 md:flex-none">
+          <div class="w-9 h-9 rounded-xl bg-white/15 border i10-gold-border flex items-center justify-center font-display font-extrabold text-sm shadow-inner shrink-0" style="color:var(--store-accent)">
             I10
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
-              <h1 id="store-brand-name" class="text-sm sm:text-base font-black tracking-tight truncate max-w-[140px] sm:max-w-[200px]">I10 Store MQ12</h1>
+              <h1 id="store-brand-name" class="text-sm sm:text-base font-extrabold tracking-tight truncate">I10 Store MQ12</h1>
               <span id="store-status-pill" class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-500/25 text-emerald-100 border border-emerald-300/40 shrink-0">BUKA</span>
             </div>
             <div class="flex items-center gap-1.5 text-[10px] opacity-90">
               <span id="rtdb-status-dot" class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full animate-pulse" style="background:var(--store-accent)"></span>Live</span>
               <span>&bull;</span>
-              <span id="store-config-ver">v1</span>
+              <span id="store-config-ver" class="tabular-nums">v1</span>
             </div>
           </div>
         </button>
 
         <!-- Search Bar Desktop -->
         <div class="hidden md:block flex-1 max-w-xl relative">
-          <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 store-text-muted text-xs"></i>
-          <input type="search" id="header-search-desktop" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, makanan, fashion, jasa, atau digital..." class="w-full pl-9 pr-4 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
+          <svg class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 store-text-muted pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" id="header-search-desktop" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, makanan, fashion, jasa, atau digital..." class="w-full pl-10 pr-4 py-2 rounded-xl store-surface text-xs font-medium shadow-inner focus:outline-none focus:ring-2" />
         </div>
 
-        <!-- Action Buttons -->
+        <!-- Action Buttons: Mobile ONLY Bell; Desktop Full -->
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <span id="header-cart-cat-pill" class="hidden px-2 py-1 rounded-lg store-btn-secondary border i10-gold-border text-[10px] font-black whitespace-nowrap"></span>
-          <button type="button" onclick="window.I10Store.openView('track')" class="hidden md:flex px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold items-center gap-1.5 cursor-pointer relative">
-            <i class="fas fa-box" style="color:var(--store-accent)"></i><span>Pesanan</span>
-            <span id="desktop-active-orders-badge" class="hidden px-1.5 py-0.5 rounded-full text-white text-[9px] font-black leading-none" style="background:var(--store-price-text)">0</span>
+          <span id="header-cart-cat-pill" class="hidden md:hidden px-2 py-1 rounded-lg store-btn-secondary border i10-gold-border text-[10px] font-extrabold whitespace-nowrap"></span>
+          <button type="button" onclick="window.I10Store.openView('track')" class="hidden md:inline-flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold cursor-pointer relative">
+            <svg class="w-4 h-4 shrink-0" style="color:var(--store-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            <span>Pesanan</span>
+            <span id="desktop-active-orders-badge" class="hidden px-1.5 py-0.5 rounded-full text-white text-[9px] font-extrabold leading-none tabular-nums" style="background:var(--store-price-text)">0</span>
           </button>
-          <button type="button" id="header-notif-btn" onclick="window.I10Store.openNotifDrawer()" class="relative px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer" title="Notifikasi">
-            <i class="fas fa-bell" style="color:var(--store-accent)"></i>
-            <span id="header-notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center shadow">0</span>
+          <button type="button" onclick="window.I10Store.openView('chat')" class="hidden md:inline-flex items-center justify-center gap-2 px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold cursor-pointer" title="Chat Toko">
+            <svg class="w-4 h-4 shrink-0" style="color:var(--store-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Chat</span>
           </button>
-          <button type="button" onclick="window.I10Store.openView('chat')" class="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer" title="Chat Toko">
-            <i class="fas fa-comments" style="color:var(--store-accent)"></i><span class="hidden sm:inline">Chat</span>
+          <!-- Bell Notification (Mobile & Desktop) + Viewport-Safe Dropdown -->
+          <div id="header-notif-wrap" class="relative shrink-0">
+            <button type="button" id="header-notif-btn" onclick="window.I10Store.openNotifDrawer()" class="relative w-10 h-10 md:w-auto md:px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0" title="Notifikasi">
+              <svg class="w-5 h-5 md:w-4 md:h-4 shrink-0" style="color:var(--store-accent)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span id="header-notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center shadow tabular-nums">0</span>
+            </button>
+            <div id="notif-dropdown-panel" class="hidden fixed inset-x-3 top-16 z-50 md:absolute md:inset-x-auto md:right-0 md:top-full md:mt-2 md:w-96 store-surface rounded-2xl shadow-2xl border border-black/10 overflow-hidden"></div>
+          </div>
+          <button type="button" onclick="window.I10Store.openCartModal()" class="hidden md:inline-flex relative px-3 py-2 rounded-xl store-badge-accent hover:opacity-95 text-xs font-extrabold shadow items-center justify-center gap-2 cursor-pointer">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+            <span>Keranjang</span>
+            <span id="header-cart-badge" class="px-1.5 py-0.5 rounded-full store-btn-primary text-[10px] font-extrabold leading-none tabular-nums">0</span>
           </button>
-          <button type="button" onclick="window.I10Store.openCartModal()" class="relative px-3 py-2 rounded-xl store-badge-accent hover:opacity-95 text-xs font-black shadow flex items-center gap-1.5 cursor-pointer">
-            <i class="fas fa-cart-shopping"></i>
-            <span class="hidden sm:inline">Keranjang</span>
-            <span id="header-cart-badge" class="px-1.5 py-0.5 rounded-full store-btn-primary text-[10px] font-black leading-none">0</span>
-          </button>
-          <div id="header-auth-slot" class="shrink-0">
-            <button type="button" onclick="window.I10Store.openAuthModal('login')" class="px-3 py-2 rounded-xl border-2 i10-gold-border bg-white/10 hover:bg-white/20 text-xs font-black shadow flex items-center gap-1.5 cursor-pointer" style="color:var(--store-accent)">
-              <i class="fas fa-user"></i><span class="hidden sm:inline">Daftar / Login</span>
+          <div id="header-auth-slot" class="hidden md:block shrink-0">
+            <button type="button" onclick="window.I10Store.openAuthModal('login')" class="px-3 py-2 rounded-xl border-2 i10-gold-border bg-white/10 hover:bg-white/20 text-xs font-extrabold shadow inline-flex items-center justify-center gap-2 cursor-pointer" style="color:var(--store-accent)">
+              <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <span>Daftar / Login</span>
             </button>
           </div>
         </div>
@@ -122,14 +173,14 @@
 
       <!-- Search Bar Mobile -->
       <div class="md:hidden relative">
-        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 store-text-muted text-xs"></i>
-        <input type="search" id="header-search-mobile" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, makanan, fashion, jasa..." class="w-full pl-8 pr-3 py-2 rounded-xl store-surface text-xs font-semibold shadow-inner focus:outline-none focus:ring-2" />
+        <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 store-text-muted pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" id="header-search-mobile" oninput="window.I10Store.setSearch(this.value)" placeholder="Cari produk, makanan, fashion, jasa..." class="w-full pl-9 pr-3 py-2 rounded-xl store-surface text-sm font-medium shadow-inner focus:outline-none focus:ring-2" />
       </div>
     </div>
   </header>
 
-  <!-- MAIN CONTENT (Safe Padding pb-24 md:pb-10) -->
-  <main id="store-main" class="max-w-6xl mx-auto px-3 md:px-4 pt-3 pb-24 md:pb-10 space-y-4">
+  <!-- MAIN CONTENT (Safe Padding pb-32 md:pb-12) -->
+  <main id="store-main" class="max-w-6xl mx-auto px-3 md:px-4 pt-3 pb-32 md:pb-12 space-y-4">
     <div class="py-16 text-center store-text-muted text-sm font-bold">
       <i class="fas fa-spinner fa-spin text-2xl i10-text-primary mb-2"></i>
       <div>Memuat etalase realtime I10 Store...</div>
@@ -139,22 +190,37 @@
   <!-- FLOATING FOOD CHECKOUT BAR -->
   <div id="floating-food-checkout-bar" class="hidden"></div>
 
-  <!-- STICKY BOTTOM NAVIGATION (MOBILE ONLY) -->
-  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 store-surface border-t border-black/10 shadow-[0_-4px_18px_rgba(0,0,0,0.08)]">
-    <div class="grid grid-cols-4 h-16">
-      <button type="button" onclick="window.I10Store.openView('catalog')" data-nav-btn="catalog" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-active">
-        <i class="fas fa-house text-base"></i><span>Beranda</span>
+  <!-- FLOATING ACTION BUTTON (FAB) KERANJANG -->
+  <button type="button" id="floating-cart-fab" onclick="window.I10Store.openCartModal()" aria-label="Buka Keranjang Belanja" class="fixed right-4 bottom-20 md:bottom-6 md:right-6 z-30 h-13 px-4 py-3 rounded-full store-btn-primary border-2 i10-gold-border shadow-2xl inline-flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 active:scale-95">
+    <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+    <span class="hidden sm:inline text-xs font-extrabold">Keranjang</span>
+    <span id="fab-cart-badge" class="min-w-[20px] h-5 px-1.5 rounded-full store-badge-accent text-[11px] font-extrabold inline-flex items-center justify-center leading-none tabular-nums shadow-xs">0</span>
+  </button>
+
+  <!-- STICKY BOTTOM NAVIGATION (MOBILE ONLY — 4 TAB: BERANDA, LACAK PESANAN, CHAT TOKO, AKUN) -->
+  <nav id="mobile-bottom-nav" class="fixed bottom-0 inset-x-0 z-30 md:hidden store-surface pb-[env(safe-area-inset-bottom)] border-t border-black/5 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+    <div class="flex items-stretch justify-around h-16">
+      <button type="button" onclick="window.I10Store.goHome()" data-nav-btn="catalog" class="flex-1 flex flex-col items-center justify-center gap-1 text-[10px] font-bold store-nav-active cursor-pointer">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Beranda</span>
       </button>
-      <button type="button" onclick="window.I10Store.openView('track')" data-nav-btn="track" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-idle">
-        <i class="fas fa-box text-base"></i><span>Lacak Pesanan</span>
-        <span id="mobile-active-orders-badge" class="hidden absolute top-1.5 right-4 px-1.5 py-0.5 rounded-full text-white text-[9px] font-black leading-none" style="background:var(--store-price-text)">0</span>
+      <button type="button" onclick="window.I10Store.openView('track')" data-nav-btn="track" class="relative flex-1 flex flex-col items-center justify-center gap-1 text-[10px] font-bold store-nav-idle cursor-pointer">
+        <span class="relative inline-flex">
+          <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span id="mobile-active-orders-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold inline-flex items-center justify-center leading-none tabular-nums">0</span>
+        </span>
+        <span>Lacak Pesanan</span>
       </button>
-      <button type="button" onclick="window.I10Store.openView('chat')" data-nav-btn="chat" class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-idle">
-        <i class="fas fa-comments text-base"></i><span>Chat Toko</span>
+      <button type="button" onclick="window.I10Store.openView('chat')" data-nav-btn="chat" class="relative flex-1 flex flex-col items-center justify-center gap-1 text-[10px] font-bold store-nav-idle cursor-pointer">
+        <span class="relative inline-flex">
+          <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span id="mobile-chat-unread-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold inline-flex items-center justify-center leading-none tabular-nums">0</span>
+        </span>
+        <span>Chat Toko</span>
       </button>
-      <button type="button" onclick="window.I10Store.openCartModal()" data-nav-btn="cart" class="relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-extrabold store-nav-idle">
-        <i class="fas fa-cart-shopping text-base"></i><span>Keranjang</span>
-        <span id="mobile-cart-badge" class="absolute top-1.5 right-4 px-1.5 py-0.5 rounded-full store-btn-primary text-[9px] font-black leading-none">0</span>
+      <button type="button" id="mobile-nav-account-btn" onclick="window.I10Store.openMobileAccount()" data-nav-btn="account" class="flex-1 flex flex-col items-center justify-center gap-1 text-[10px] font-bold store-nav-idle cursor-pointer">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span>Akun</span>
       </button>
     </div>
   </nav>
