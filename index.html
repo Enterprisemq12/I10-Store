@@ -100,6 +100,10 @@
             <i class="fas fa-box" style="color:var(--store-accent)"></i><span>Pesanan</span>
             <span id="desktop-active-orders-badge" class="hidden px-1.5 py-0.5 rounded-full text-white text-[9px] font-black leading-none" style="background:var(--store-price-text)">0</span>
           </button>
+          <button type="button" id="header-notif-btn" onclick="window.I10Store.openNotifDrawer()" class="relative px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold flex items-center gap-1 cursor-pointer" title="Notifikasi">
+            <i class="fas fa-bell" style="color:var(--store-accent)"></i>
+            <span id="header-notif-badge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center shadow">0</span>
+          </button>
           <button type="button" onclick="window.I10Store.openView('chat')" class="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold flex items-center gap-1.5 cursor-pointer" title="Chat Toko">
             <i class="fas fa-comments" style="color:var(--store-accent)"></i><span class="hidden sm:inline">Chat</span>
           </button>
@@ -131,6 +135,9 @@
       <div>Memuat etalase realtime I10 Store...</div>
     </div>
   </main>
+
+  <!-- FLOATING FOOD CHECKOUT BAR -->
+  <div id="floating-food-checkout-bar" class="hidden"></div>
 
   <!-- STICKY BOTTOM NAVIGATION (MOBILE ONLY) -->
   <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 store-surface border-t border-black/10 shadow-[0_-4px_18px_rgba(0,0,0,0.08)]">

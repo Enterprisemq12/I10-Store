@@ -27,7 +27,9 @@
     CUSTOMER: 'i10_store_customer',
     GOOGLE_PENDING: 'i10_store_google_pending',
     IDEM: 'i10_store_idem_key',
-    CHAT_CAT: 'i10_store_chat_cat'
+    CHAT_CAT: 'i10_store_chat_cat',
+    GEO_CACHE: 'i10_store_geo_cache',
+    FOOD_LOC: 'i10_store_food_loc'
   };
 
   const CATEGORIES_META = [
@@ -197,9 +199,21 @@
     tarifKurir: Object.assign({}, DEFAULT_KURIR),
     originCoords: Object.assign({}, DEFAULT_ORIGIN),
     products: [],
+    merchants: {},
     hideDummyLocal: false,
     stockLocks: {},
     selectedVariantByProd: {},
+    foodSubCategory: 'ALL',
+    foodLocation: { lat: '', lng: '', label: '', isLuarKota: false, loading: false },
+    myMitra: null,
+    myMitraMenus: [],
+    myMitraOrders: [],
+    myMitraWallet: { belum_cair: 0, sudah_cair: 0, total_kotor: 0, total_fee: 0, persen_fee_platform: 10 },
+    mitraModal: { tab: 'menus', loading: false, saving: false, resubmitMode: false, error: '', fotoBase64: '', fotoPreview: '', editMenuId: '' },
+    mitraLiveRef: null,
+    trackedOrderPublicRef: null,
+    notifState: { items: [], unreadCount: 0, drawerOpen: false },
+    swRegistration: null,
     cart: [], // [{ product_id, sku_id, nama_produk, nama_varian, kategori, harga_jual, berat_gram, qty, foto_url }]
     profile: { nama: '', wa: '', email: '', alamat: '', kota: '', lat: '', lng: '' },
     customer: null,
@@ -643,9 +657,14 @@
       const val = snap.val();
       if (val && typeof val === 'object') {
         if (val.config) applyConfigToTheme(val.config);
+        if (val.merchants && typeof val.merchants === 'object') {
+          state.merchants = val.merchants;
+        }
         const prods = Array.isArray(val.products) ? val.products : Object.values(val.products || {});
         state.products = prods.map((p) => ({
           ...p,
+          id_lapak: String(p.id_lapak || 'LAPAK_PUSAT'),
+          nama_lapak: String(p.nama_lapak || 'Toko Resmi MQ12'),
           canonical_category: canonicalCategory(p.kategori),
           total_terjual: Math.max(0, Number(p.total_terjual) || 0),
           rating_avg: Number(p.rating_avg) || 0,
@@ -682,6 +701,12 @@
       state.stockLocks = snap.val() || {};
       if (state.view === 'catalog') renderMain();
     });
+
+    // Bind notifikasi realtime & cek status kedai jika sudah login
+    syncCustomerNotifications();
+    if (state.customer && state.customer.id_pelanggan) {
+      fetchMyMitraSilent();
+    }
   }
 
   /* ==================== CART & 1 CO = 1 KATEGORI ==================== */
@@ -996,6 +1021,8 @@
     state.customer = profile;
     syncProfileFromCustomer(profile);
     updateHeaderAuthSlot();
+    syncCustomerNotifications();
+    fetchMyMitraSilent();
   }
 
   function clearCustomerSession() {
@@ -1007,6 +1034,9 @@
       try { firebase.auth().signOut().catch(() => {}); } catch (e) {}
     }
     state.customer = null;
+    state.myMitra = null;
+    if (state.mitraLiveRef) { try { state.mitraLiveRef.off(); } catch (e) {} state.mitraLiveRef = null; }
+    UsahaNotificationManager.detachAll();
     updateHeaderAuthSlot();
   }
 
@@ -1819,6 +1849,17 @@
             </button>
           </form>
 
+          <!-- KEDAI MAKANAN MITRA (PORTAL KEDAI SAYA) -->
+          <div class="rounded-2xl p-3.5 bg-amber-50/90 border-2 border-amber-300 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-xs font-black text-[#800000]"><i class="fas fa-store mr-1.5"></i>${state.myMitra ? 'Kelola Kedai Makanan Saya' : 'Buka Kedai Makanan Mitra'}</div>
+              <div class="text-[11px] text-amber-950/80 truncate">${state.myMitra ? (escapeHtml(state.myMitra.nama_lapak) + ' • Status: ' + escapeHtml(state.myMitra.status_approval)) : 'Jualan menu makanan di ekosistem I10-Store'}</div>
+            </div>
+            <button type="button" onclick="window.I10Store.openMitraPortal()" class="px-3.5 py-2 rounded-xl i10-grad text-[#FFD700] text-[11px] font-black shadow cursor-pointer shrink-0">
+              ${state.myMitra ? '🏪 Kelola Kedai Saya' : '🏪 Buka Kedai Makanan'}
+            </button>
+          </div>
+
           <!-- 4. KELUAR (LOGOUT) -->
           <button type="button" onclick="window.I10Store.logoutCustomer()" class="w-full py-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-black cursor-pointer">
             <i class="fas fa-right-from-bracket mr-1.5"></i>Keluar (Logout) dari Akun
@@ -2097,7 +2138,15 @@
     renderMain();
   }
 
-  function addToCart(productId) {
+  function makeCartKey(skuId, note) {
+    return String(skuId || '') + '::' + String(note || '').trim().toLowerCase();
+  }
+
+  function getTotalCartQtyForSku(skuId) {
+    return state.cart.filter((c) => c.sku_id === skuId).reduce((acc, c) => acc + (Number(c.qty) || 0), 0);
+  }
+
+  function addToCart(productId, customNote) {
     const prod = getEffectiveProducts().find((p) => p.product_id === productId);
     if (!prod) return;
     const variants = prod.variants || [];
@@ -2115,22 +2164,44 @@
     }
 
     const prodCat = prod.canonical_category || canonicalCategory(prod.kategori);
+    const prodLapakId = String(prod.id_lapak || 'LAPAK_PUSAT');
+    const prodLapakNama = String(prod.nama_lapak || 'Toko Resmi MQ12');
+
     if (state.cart.length > 0 && state.cart[0].kategori !== prodCat) {
       showToast(`Aturan 1 CO = 1 Kategori! Keranjang saat ini berisi kategori "${getCategoryDisplayName(state.cart[0].kategori)}". Kosongkan keranjang dulu untuk belanja "${getCategoryDisplayName(prodCat)}".`, 'warning');
       return;
     }
 
-    const existing = state.cart.find((c) => c.sku_id === variant.sku_id);
+    // Aturan 1 Checkout = 1 Kedai (khusus multi-lapak)
+    const curLapakId = state.cart.length > 0 ? String(state.cart[0].id_lapak || 'LAPAK_PUSAT') : '';
+    if (curLapakId && curLapakId !== prodLapakId) {
+      const okReplace = typeof global.confirm === 'function'
+        ? global.confirm(`Keranjang berisi menu dari "${state.cart[0].nama_lapak || 'Toko Resmi MQ12'}". Ganti isi keranjang dengan menu dari "${prodLapakNama}"?`)
+        : true;
+      if (!okReplace) return;
+      state.cart = [];
+    }
+
+    const cleanNote = String(customNote || '').trim();
+    const cartKey = makeCartKey(variant.sku_id, cleanNote);
+    const totalSkuInCart = getTotalCartQtyForSku(variant.sku_id);
+    if (totalSkuInCart + 1 > avail) {
+      showToast(`Maksimal stok tersedia: ${avail}.`, 'warning');
+      return;
+    }
+
+    const existing = state.cart.find((c) => (c.cart_key || makeCartKey(c.sku_id, c.catatan_item)) === cartKey);
     if (existing) {
-      if (existing.qty + 1 > avail) {
-        showToast(`Maksimal stok tersedia: ${avail}.`, 'warning');
-        return;
-      }
       existing.qty += 1;
     } else {
       state.cart.push({
+        cart_key: cartKey,
         product_id: prod.product_id,
         sku_id: variant.sku_id,
+        id_lapak: prodLapakId,
+        nama_lapak: prodLapakNama,
+        lapak_koordinat: String(prod.lapak_koordinat || ''),
+        catatan_item: cleanNote,
         is_dummy: Boolean(prod.is_dummy),
         nama_produk: prod.nama_produk,
         nama_varian: variant.nama_varian || 'Reguler',
@@ -2141,27 +2212,42 @@
         foto_url: variant.foto_varian_url || prod.foto_url || '',
         qty: 1
       });
-      // Reset default delivery method based on category
       if (prodCat === 'Produk Digital') state.checkout.deliveryMethod = 'DIGITAL';
       else if (prodCat === 'Fashion') state.checkout.deliveryMethod = 'EKSPEDISI';
-      else state.checkout.deliveryMethod = 'AMBIL_SENDIRI';
+      else if (prodCat === 'F&B' && state.foodLocation.lat && !state.foodLocation.isLuarKota) {
+        const km = computeFoodDistanceKm(prod.lapak_koordinat);
+        const calc = calculateLocalCourierFee(km);
+        if (calc.allowed) {
+          state.checkout.deliveryMethod = 'KURIR_LOKAL';
+          state.checkout.distanceKm = km;
+          state.checkout.distanceSource = state.foodLocation.label || 'Lokasi Antar';
+          state.checkout.localShippingCost = calc.fee;
+        } else {
+          state.checkout.deliveryMethod = 'AMBIL_SENDIRI';
+          state.checkout.localShippingCost = 0;
+        }
+      } else {
+        state.checkout.deliveryMethod = 'AMBIL_SENDIRI';
+      }
     }
 
-    // Reset idempotency key when cart changes
     localStorage.removeItem(LS.IDEM);
     saveCart();
-    showToast(`${prod.nama_produk} (${variant.nama_varian}) masuk keranjang!`, 'success');
+    renderFloatingFoodBar();
+    if (state.view === 'catalog' && state.activeCategory === 'F&B') renderMain();
+    showToast(`${prod.nama_produk} masuk keranjang!`, 'success');
   }
 
-  function updateCartQty(skuId, delta) {
-    const idx = state.cart.findIndex((c) => c.sku_id === skuId);
+  function updateCartQty(skuOrKey, delta) {
+    const idx = state.cart.findIndex((c) => (c.cart_key || makeCartKey(c.sku_id, c.catatan_item)) === skuOrKey || c.sku_id === skuOrKey);
     if (idx === -1) return;
     const item = state.cart[idx];
-    const avail = getLiveStock(skuId, 999);
+    const avail = getLiveStock(item.sku_id, 999);
+    const totalSku = getTotalCartQtyForSku(item.sku_id);
     const nextQty = item.qty + delta;
     if (nextQty <= 0) {
       state.cart.splice(idx, 1);
-    } else if (nextQty > avail) {
+    } else if (delta > 0 && totalSku + delta > avail) {
       showToast(`Stok tersedia hanya ${avail}.`, 'warning');
       return;
     } else {
@@ -2169,14 +2255,19 @@
     }
     localStorage.removeItem(LS.IDEM);
     saveCart();
-    renderCartModal();
+    renderFloatingFoodBar();
+    const root = document.getElementById('store-modal-root');
+    if (root && !root.classList.contains('hidden')) renderCartModal();
+    else if (state.view === 'catalog') renderMain();
   }
 
   function clearCart() {
     state.cart = [];
     localStorage.removeItem(LS.IDEM);
     saveCart();
+    renderFloatingFoodBar();
     closeModal();
+    if (state.view === 'catalog') renderMain();
     showToast('Keranjang dikosongkan.', 'info');
   }
 
@@ -2386,20 +2477,27 @@
     renderCartModal();
 
     try {
+      const custCoordsStr = (state.foodLocation.lat && state.foodLocation.lng)
+        ? `${state.foodLocation.lat},${state.foodLocation.lng}`
+        : ((state.profile.lat && state.profile.lng) ? `${state.profile.lat},${state.profile.lng}` : '');
       const payload = {
         action: 'createOrderStore',
         idempotency_key: idemKey,
+        id_pelanggan: state.customer ? state.customer.id_pelanggan : '',
         customer_nama: nama,
         customer_wa: wa,
         customer_alamat: totals.cat === 'Produk Digital' ? (`Digital Delivery: ${email || wa}`) : alamat,
         customer_kota: kota || (totals.cat === 'Produk Digital' ? 'Digital' : 'Lokal'),
+        customer_coords: custCoordsStr,
+        is_luar_kota: Boolean(state.foodLocation.isLuarKota),
         metode_pengiriman: totals.metodePengiriman,
+        metode_kirim: totals.metodePengiriman,
         kurir_nama: totals.kurirNama,
         kurir_layanan: totals.kurirLayanan,
         ongkir_nominal: totals.ongkir,
         metode_bayar: 'QRIS',
         catatan_customer: [catatan, email ? `Email: ${email}` : ''].filter(Boolean).join(' | '),
-        items: state.cart.map((c) => ({ sku_id: c.sku_id, qty: c.qty }))
+        items: state.cart.map((c) => ({ sku_id: c.sku_id, qty: c.qty, catatan_item: c.catatan_item || '' }))
       };
 
       const res = await apiPost(payload);
@@ -2609,6 +2707,10 @@
       state.trackedOrderLiveRef.off();
       state.trackedOrderLiveRef = null;
     }
+    if (state.trackedOrderPublicRef) {
+      state.trackedOrderPublicRef.off();
+      state.trackedOrderPublicRef = null;
+    }
 
     // Jika Order Simulasi Preview (PRV-...), muat dari riwayat lokal tanpa memanggil GAS
     if (isDummyOrderId(cleanId)) {
@@ -2621,7 +2723,7 @@
 
     renderMain();
 
-    // 1. Live Firebase listener
+    // 1. Live Firebase listener (/orders_live & /public/orders_status)
     if (db) {
       state.trackedOrderLiveRef = db.ref('usaha_mq12/orders_live/' + fbSafeKey(cleanId));
       state.trackedOrderLiveRef.on('value', (snap) => {
@@ -2631,6 +2733,20 @@
           const idx = state.myOrders.findIndex((o) => o.order_id === cleanId);
           if (idx !== -1 && live.status_order) {
             state.myOrders[idx].status_order = live.status_order;
+            lsSet(LS.ORDERS, state.myOrders);
+            updateActiveOrdersBadges();
+          }
+          renderMain();
+        }
+      });
+      state.trackedOrderPublicRef = db.ref('usaha_mq12/public/orders_status/' + fbSafeKey(cleanId));
+      state.trackedOrderPublicRef.on('value', (snap) => {
+        const stNode = snap.val();
+        if (stNode && stNode.status) {
+          state.trackedOrderData = Object.assign({}, state.trackedOrderData || { order_id: cleanId }, { status_order: stNode.status });
+          const idx = state.myOrders.findIndex((o) => o.order_id === cleanId);
+          if (idx !== -1) {
+            state.myOrders[idx].status_order = stNode.status;
             lsSet(LS.ORDERS, state.myOrders);
             updateActiveOrdersBadges();
           }
@@ -2827,14 +2943,17 @@
     clearInterval(state.countdownTimer);
     clearAccountOtpTimer();
     clearAuthOtpTimer();
+    state.notifState.drawerOpen = false;
     const root = document.getElementById('store-modal-root');
     if (root) { root.innerHTML = ''; root.classList.add('hidden'); }
+    renderFloatingFoodBar();
   }
 
   function openCartModal() {
     renderCartModal();
     const root = document.getElementById('store-modal-root');
     if (root) root.classList.remove('hidden');
+    renderFloatingFoodBar();
   }
 
   function renderCartModal() {
@@ -2917,19 +3036,22 @@
 
         <div class="p-4 overflow-y-auto space-y-4">
           <div class="space-y-2">
-            ${state.cart.map((it) => `
+            ${state.cart.map((it) => {
+              const cKey = it.cart_key || makeCartKey(it.sku_id, it.catatan_item);
+              return `
               <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
                 <div class="min-w-0 flex-1">
                   <div class="text-xs font-extrabold text-slate-900 truncate">${esc(it.nama_produk)}</div>
-                  <div class="text-[10px] text-slate-500">${esc(it.nama_varian)} &bull; ${esc(rp(it.harga_jual))}</div>
+                  <div class="text-[10px] text-slate-500">${esc(it.nama_varian)} &bull; ${esc(rp(it.harga_jual))}${it.nama_lapak ? ` &bull; <span class="font-bold text-[#800000]">${esc(it.nama_lapak)}</span>` : ''}</div>
+                  ${it.catatan_item ? `<div class="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1 inline-block"><i class="fas fa-pen-to-square mr-1"></i>${esc(it.catatan_item)}</div>` : ''}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" onclick="window.I10Store.updateCartQty('${esc(it.sku_id)}', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-xs font-black cursor-pointer">-</button>
+                  <button type="button" onclick="window.I10Store.updateCartQty('${esc(cKey)}', -1)" class="w-7 h-7 rounded-lg bg-white border border-slate-300 text-xs font-black cursor-pointer">-</button>
                   <span class="w-6 text-center text-xs font-black">${it.qty}</span>
-                  <button type="button" onclick="window.I10Store.updateCartQty('${esc(it.sku_id)}', 1)" class="w-7 h-7 rounded-lg i10-bg-primary text-[#FFD700] text-xs font-black cursor-pointer">+</button>
+                  <button type="button" onclick="window.I10Store.updateCartQty('${esc(cKey)}', 1)" class="w-7 h-7 rounded-lg i10-bg-primary text-[#FFD700] text-xs font-black cursor-pointer">+</button>
                 </div>
-              </div>
-            `).join('')}
+              </div>`;
+            }).join('')}
           </div>
 
           ${deliverySection}
@@ -2982,6 +3104,25 @@
     const hoursMsg = state.config.JAM_OPERASIONAL || '08:00 - 21:00 WIB';
     const bannerImg = String(state.config.HERO_BANNER_IMAGE_URL || '').trim();
     const tokoStatus = String(state.config.STATUS_TOKO || 'BUKA').toUpperCase();
+    const flowCfg = safeJson(state.config.STORE_FLOW_CONFIG, {}) || {};
+    const showHero = flowCfg.show_hero_banner !== false;
+
+    const isFoodCat = state.activeCategory === 'F&B';
+    const foodSubCats = isFoodCat
+      ? Array.from(new Set(filtered.map((p) => String(p.sub_kategori || '').trim()).filter(Boolean)))
+      : [];
+    const displayProducts = (isFoodCat && state.foodSubCategory !== 'ALL')
+      ? filtered.filter((p) => String(p.sub_kategori || '').trim() === state.foodSubCategory)
+      : filtered;
+
+    const foodDistSampleKm = isFoodCat && state.foodLocation.lat
+      ? computeFoodDistanceKm(displayProducts[0] && displayProducts[0].lapak_koordinat)
+      : 0;
+    const foodShipCheck = isFoodCat && state.foodLocation.lat
+      ? (state.foodLocation.isLuarKota
+        ? { allowed: false, fee: 0, reason: 'Lokasi di luar jangkauan kurir lokal. Dialihkan ke Ambil Sendiri (Rp 0).' }
+        : calculateLocalCourierFee(foodDistSampleKm))
+      : null;
 
     return `
       ${previewAllowed ? `
@@ -2993,8 +3134,9 @@
         </div>
       ` : ''}
 
+      ${showHero ? `
       <!-- HERO PROMO BANNER RINGKAS -->
-      <section class="rounded-2xl p-4 sm:p-5 text-white shadow-sm i10-grad border-b-2 i10-gold-border relative overflow-hidden">
+      <section class="rounded-2xl p-4 sm:p-5 pb-10 sm:pb-11 text-white shadow-sm i10-grad border-b-2 i10-gold-border relative overflow-hidden">
         ${bannerImg ? `<img src="${esc(bannerImg)}" alt="Promo Banner" onerror="this.remove()" class="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none" />` : ''}
         <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div class="min-w-0">
@@ -3013,10 +3155,11 @@
           ${state.cart.length > 0 ? `<div class="self-start sm:self-center px-3 py-1.5 rounded-xl bg-white/15 border i10-gold-border text-[11px] font-extrabold shrink-0" style="color:var(--store-accent)">Keranjang Aktif: ${esc(getCategoryDisplayName(state.cart[0].kategori))} (${state.cart.reduce((a, b) => a + b.qty, 0)} item)</div>` : ''}
         </div>
       </section>
+      ` : ''}
 
-      <!-- FLOATING CATEGORY DOCK TERPUSAT & SIMETRIS -->
-      <div class="sticky z-30 w-full flex justify-center px-3 pointer-events-none" style="top: calc(var(--store-header-h, 64px) + 12px)">
-        <div id="floating-cat-dock" class="pointer-events-auto max-w-full overflow-x-auto no-scrollbar rounded-full shadow-lg border border-black/5 px-4 py-2.5 backdrop-blur-md transition-all duration-300" style="background: color-mix(in srgb, var(--store-surface) 94%, transparent)">
+      <!-- CATEGORY DOCK UNPINNED (SIMETRIS KIRI-KANAN, ANTI-JITTER) -->
+      <div class="relative z-10 w-full flex justify-center px-3 mb-2 ${showHero ? '-mt-7' : 'mt-4'}">
+        <div id="floating-cat-dock" class="w-fit max-w-full overflow-x-auto no-scrollbar rounded-full shadow-md border border-black/5 px-4 py-2.5 backdrop-blur-md transition-all duration-300" style="background: color-mix(in srgb, var(--store-surface) 94%, transparent)">
           <div class="flex items-center w-max mx-auto gap-2.5 sm:gap-5">
             ${symCats.map((c) => {
               const act = state.activeCategory === c.key;
@@ -3032,9 +3175,44 @@
         </div>
       </div>
 
+      ${isFoodCat ? `
+        <!-- BAR LOKASI ANTAR ALA GOFOOD -->
+        <section class="store-surface rounded-2xl p-3.5 shadow-sm border border-black/10 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-8 h-8 rounded-xl i10-grad text-[#FFD700] flex items-center justify-center text-xs shrink-0"><i class="fas fa-location-dot"></i></span>
+              <div class="min-w-0">
+                <div class="text-[10px] font-extrabold uppercase store-text-muted">Lokasi Antar Makanan</div>
+                <div class="text-xs font-black store-text-main truncate">${state.foodLocation.label ? esc(state.foodLocation.label) : 'Belum dipilih — cek jarak & estimasi ongkir'}</div>
+              </div>
+            </div>
+            <button type="button" onclick="window.I10Store.detectFoodGpsLocation()" ${state.foodLocation.loading ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl store-btn-primary text-[11px] font-black shadow-xs cursor-pointer shrink-0">
+              <i class="fas ${state.foodLocation.loading ? 'fa-spinner fa-spin' : 'fa-crosshairs'} mr-1"></i>📍 Gunakan Lokasi Saya
+            </button>
+          </div>
+          <form onsubmit="window.I10Store.searchFoodRegionLocation(event)" class="flex gap-2">
+            <input type="text" id="food-region-input" value="${esc(state.foodLocation.label || '')}" placeholder="Ketik Kecamatan / Desa (contoh: Peterongan, Jombang)..." class="flex-1 px-3 py-1.5 rounded-xl bg-black/[0.03] border border-black/10 text-xs font-bold store-text-main focus:outline-none" />
+            <button type="submit" class="px-3.5 py-1.5 rounded-xl store-btn-secondary text-[11px] font-black cursor-pointer shrink-0">Cek Wilayah</button>
+          </form>
+          ${foodShipCheck ? `
+            <div class="rounded-xl px-3 py-2 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${foodShipCheck.allowed ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-amber-50 border border-amber-300 text-amber-900'}">
+              ${foodShipCheck.allowed
+                ? `<span><i class="fas fa-motorcycle mr-1"></i>Jarak ~<strong>${foodDistSampleKm.toFixed(1)} km</strong> &bull; Est. ${Math.max(15, Math.round(12 + foodDistSampleKm * 3))} mnt &bull; Ongkir awal <strong>${esc(rp(foodShipCheck.fee))}</strong></span>`
+                : `<span><i class="fas fa-triangle-exclamation mr-1"></i>${esc(foodShipCheck.reason)}</span><span class="px-2 py-0.5 rounded bg-amber-200 text-amber-950 font-black">Ambil Sendiri (Rp 0)</span>`}
+            </div>
+          ` : ''}
+          ${foodSubCats.length > 0 ? `
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+              <button type="button" onclick="window.I10Store.setFoodSubCategory('ALL')" class="px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer ${state.foodSubCategory === 'ALL' ? 'store-btn-primary shadow-xs' : 'bg-black/5 store-text-muted'}">Semua Menu</button>
+              ${foodSubCats.map((sc) => `<button type="button" onclick="window.I10Store.setFoodSubCategory('${esc(sc)}')" class="px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer ${state.foodSubCategory === sc ? 'store-btn-primary shadow-xs' : 'bg-black/5 store-text-muted'}">${esc(sc)}</button>`).join('')}
+            </div>
+          ` : ''}
+        </section>
+      ` : ''}
+
       <!-- TOOLBAR RINGKAS DI BAWAH DOCK -->
       <div id="catalog-products-section" class="flex items-center justify-between gap-3 mt-4 px-1">
-        <span class="text-[11px] sm:text-xs font-bold store-text-muted">${filtered.length} produk tersedia</span>
+        <span class="text-[11px] sm:text-xs font-bold store-text-muted">${displayProducts.length} produk tersedia</span>
         <div class="flex items-center gap-1.5">
           <label for="catalog-sort-select" class="text-[11px] font-extrabold i10-text-secondary">Urutkan:</label>
           <select id="catalog-sort-select" onchange="window.I10Store.setSortBy(this.value)" class="px-2.5 py-1.5 rounded-xl store-surface border border-black/15 text-[11px] font-extrabold store-text-main shadow-2xs focus:outline-none">
@@ -3047,7 +3225,7 @@
       </div>
 
       <!-- GRID KARTU PRODUK PADAT INFORMASI -->
-      ${filtered.length === 0 ? `
+      ${displayProducts.length === 0 ? `
         <div class="bg-white rounded-xl p-10 text-center shadow-sm border border-gray-100 space-y-2">
           <i class="fas fa-box-open text-3xl text-slate-300"></i>
           <div class="text-sm font-extrabold text-slate-700">Produk tidak ditemukan.</div>
@@ -3055,7 +3233,7 @@
         </div>
       ` : `
         <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-2.5 md:gap-4">
-          ${filtered.map((p) => {
+          ${displayProducts.map((p) => {
             const variants = p.variants || [];
             const firstVar = variants[0] || { sku_id: '', nama_varian: 'Reguler', harga_jual: p.harga_mulai || 0, stok_tersedia: 0, berat_gram: p.berat_gram_default || 0 };
             const totalLiveStok = variants.length > 0
@@ -3064,13 +3242,19 @@
             const catMeta = CATEGORIES_META.find((m) => m.key === p.canonical_category) || CATEGORIES_META[2];
             const isVariantProduct = p.canonical_category === 'Fashion' || variants.length > 1;
             const weightGr = Number(firstVar.berat_gram || p.berat_gram_default || 0);
+            const isFoodItem = p.canonical_category === 'F&B';
+            const foodQtyInCart = isFoodItem ? getTotalCartQtyForSku(firstVar.sku_id) : 0;
+            const foodItemDistKm = isFoodItem && state.foodLocation.lat ? computeFoodDistanceKm(p.lapak_koordinat) : 0;
+            const lapakClosed = isFoodItem && p.lapak_is_buka === false;
 
             // Badge kontekstual kategori
             let ctxBadgeHtml = '';
-            if (p.canonical_category === 'F&B') {
-              ctxBadgeHtml = totalLiveStok > 0
-                ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold ${totalLiveStok > 5 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">Sisa ${totalLiveStok} Porsi</span>`
-                : '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">Habis</span>';
+            if (isFoodItem) {
+              ctxBadgeHtml = lapakClosed
+                ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-slate-200 text-slate-700">Kedai Tutup</span>'
+                : (totalLiveStok > 0
+                  ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold ${totalLiveStok > 5 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">Sisa ${totalLiveStok} Porsi</span>`
+                  : '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">Habis</span>');
             } else if (p.canonical_category === 'Fashion') {
               ctxBadgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-indigo-50 text-[#000080] border border-indigo-200">Pilih Varian &bull; ${weightGr} gr</span>`;
             } else if (p.canonical_category === 'Jasa') {
@@ -3099,6 +3283,7 @@
                     ${p.is_dummy ? '<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-amber-400/95 text-[#000080] shadow-xs">Preview</span>' : ''}
                   </div>
                   <div onclick="window.I10Store.openProductDetail('${esc(p.product_id)}')" class="p-2.5 space-y-1.5 cursor-pointer">
+                    ${isFoodItem ? `<div class="text-[10px] font-extrabold text-[#800000] truncate"><i class="fas fa-store mr-1"></i>${esc(p.nama_lapak || 'Toko Resmi MQ12')}${foodItemDistKm > 0 ? ` &bull; <span class="text-slate-500">${foodItemDistKm.toFixed(1)} km</span>` : ''}</div>` : ''}
                     <h3 class="text-xs font-bold store-text-main line-clamp-2 leading-snug min-h-[32px]">${esc(p.nama_produk)}</h3>
                     <div class="text-sm font-black store-price">${esc(rp(p.harga_mulai || firstVar.harga_jual))}</div>
                     <div class="flex flex-wrap items-center justify-between gap-1">
@@ -3113,11 +3298,20 @@
                     <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.openVariantSheet('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'store-btn-secondary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
                       <i class="fas fa-sliders mr-1"></i>${totalLiveStok > 0 ? 'Pilih Varian' : 'Stok Habis'}
                     </button>
+                  ` : (isFoodItem && foodQtyInCart > 0 && !lapakClosed ? `
+                    <div class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-1 bg-black/[0.04] rounded-lg p-1">
+                        <button type="button" onclick="window.I10Store.updateCartQty('${esc(firstVar.sku_id)}', -1)" class="w-7 h-7 rounded-md bg-white border border-slate-300 text-xs font-black cursor-pointer">-</button>
+                        <span class="text-xs font-black store-text-main">${foodQtyInCart}</span>
+                        <button type="button" onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-7 h-7 rounded-md store-btn-primary text-xs font-black cursor-pointer">+</button>
+                      </div>
+                      <button type="button" onclick="window.I10Store.promptFoodItemNote('${esc(p.product_id)}')" class="w-full py-1 rounded-md border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[10px] font-black text-amber-900 cursor-pointer">📝 Catatan</button>
+                    </div>
                   ` : `
-                    <button type="button" ${totalLiveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${totalLiveStok > 0 ? 'store-btn-primary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
-                      <i class="fas fa-plus mr-1"></i>${totalLiveStok > 0 ? 'Keranjang' : 'Habis'}
+                    <button type="button" ${(totalLiveStok <= 0 || lapakClosed) ? 'disabled' : ''} onclick="window.I10Store.addToCart('${esc(p.product_id)}')" class="w-full py-2 rounded-lg text-[11px] font-black cursor-pointer transition-all ${(totalLiveStok > 0 && !lapakClosed) ? 'store-btn-primary hover:opacity-95' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}">
+                      <i class="fas fa-plus mr-1"></i>${lapakClosed ? 'Kedai Tutup' : (totalLiveStok > 0 ? (isFoodItem ? 'Tambah' : 'Keranjang') : 'Habis')}
                     </button>
-                  `}
+                  `)}
                 </div>
               </article>`;
           }).join('')}
@@ -3386,21 +3580,42 @@
               <span class="px-3 py-1 rounded-full text-xs font-black ${isRejected || isExpired ? 'bg-rose-600 text-white' : (status === 'Selesai' ? 'bg-emerald-600 text-white' : 'i10-bg-primary text-[#FFD700]')}">${esc(status)}</span>
             </div>
 
-            <!-- HORIZONTAL PROGRESS BAR INTERAKTIF -->
-            <div class="relative pt-1">
-              <div class="grid grid-cols-5 gap-1">
-                ${ORDER_STEPS.map((stName, i) => {
-                  const done = curStepIdx >= i && !isExpired;
-                  const active = curStepIdx === i && !isExpired;
-                  return `<div class="text-center space-y-1">
-                    <div class="h-2 rounded-full ${done ? 'i10-bg-primary' : 'bg-gray-200'} ${active ? 'ring-2 ring-[#FFD700]' : ''}"></div>
-                    <div class="text-[9px] sm:text-[10px] font-extrabold leading-tight ${done ? 'text-[#800000]' : 'text-slate-400'}">${stName}</div>
-                  </div>`;
-                }).join('')}
+            <!-- HORIZONTAL PROGRESS BAR INTERAKTIF (STEPPER DAPUR 4 TAHAP UNTUK MAKANAN) -->
+            ${(canonicalCategory(d.kategori_order || '') === 'F&B' || ['MENUNGGU_PEMBAYARAN', 'SEDANG_DIMASAK', 'SIAP_DIAMBIL', 'DIANTAR_KURIR', 'SELESAI'].includes(status)) ? (() => {
+              const kitchenSteps = ['Pembayaran', 'Sedang Dimasak', 'Diantar / Siap Diambil', 'Selesai'];
+              let kIdx = 0;
+              if (status === 'SEDANG_DIMASAK' || status === 'Diproses') kIdx = 1;
+              else if (status === 'SIAP_DIAMBIL' || status === 'DIANTAR_KURIR' || status === 'Dikirim/Siap') kIdx = 2;
+              else if (status === 'SELESAI' || status === 'Selesai') kIdx = 3;
+              return `
+                <div class="relative pt-1">
+                  <div class="grid grid-cols-4 gap-1.5">
+                    ${kitchenSteps.map((stName, i) => {
+                      const done = kIdx >= i && !isExpired && !isRejected;
+                      const active = kIdx === i && !isExpired && !isRejected;
+                      return `<div class="text-center space-y-1">
+                        <div class="h-2 rounded-full ${done ? 'i10-bg-primary' : 'bg-gray-200'} ${active ? 'ring-2 ring-[#FFD700]' : ''}"></div>
+                        <div class="text-[9px] sm:text-[10px] font-extrabold leading-tight ${done ? 'text-[#800000]' : 'text-slate-400'}">${stName}</div>
+                      </div>`;
+                    }).join('')}
+                  </div>
+                </div>`;
+            })() : `
+              <div class="relative pt-1">
+                <div class="grid grid-cols-5 gap-1">
+                  ${ORDER_STEPS.map((stName, i) => {
+                    const done = curStepIdx >= i && !isExpired;
+                    const active = curStepIdx === i && !isExpired;
+                    return `<div class="text-center space-y-1">
+                      <div class="h-2 rounded-full ${done ? 'i10-bg-primary' : 'bg-gray-200'} ${active ? 'ring-2 ring-[#FFD700]' : ''}"></div>
+                      <div class="text-[9px] sm:text-[10px] font-extrabold leading-tight ${done ? 'text-[#800000]' : 'text-slate-400'}">${stName}</div>
+                    </div>`;
+                  }).join('')}
+                </div>
               </div>
-            </div>
+            `}
 
-            ${status === 'Menunggu Bayar' ? `
+            ${(status === 'Menunggu Bayar' || status === 'MENUNGGU_PEMBAYARAN') ? `
               <div class="rounded-xl p-4 bg-amber-50/70 border border-amber-200 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-amber-950">
                   <div id="track-countdown">Menghitung batas waktu kunci stok...</div>
@@ -3445,10 +3660,13 @@
               <div class="space-y-2 pt-2 border-t border-gray-100">
                 ${d.items.map((it) => `
                   <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span class="text-slate-700">${escapeHtml(it.nama_produk)} (${escapeHtml(it.nama_varian)}) x${it.qty}</span>
+                    <div>
+                      <span class="text-slate-700">${escapeHtml(it.nama_produk)} (${escapeHtml(it.nama_varian)}) x${it.qty}</span>
+                      ${it.catatan_item ? `<div class="text-[10px] font-bold text-amber-800"><i class="fas fa-pen-to-square mr-1"></i>${escapeHtml(it.catatan_item)}</div>` : ''}
+                    </div>
                     <div class="flex items-center gap-2">
                       <span class="font-extrabold text-slate-900">${escapeHtml(rp(it.subtotal))}</span>
-                      ${status === 'Selesai' && (it.product_id || it.id_produk) ? `
+                      ${(status === 'Selesai' || status === 'SELESAI') && (it.product_id || it.id_produk) ? `
                         <button type="button" onclick="window.I10Store.openReviewFromOrder('${escapeHtml(it.product_id || it.id_produk)}','${escapeHtml(d.order_id)}')" class="px-2.5 py-1 rounded-lg bg-[#FFD700] hover:bg-amber-300 text-[#000080] text-[10px] font-black shadow-2xs cursor-pointer">
                           <i class="fas fa-star mr-1"></i>Beri Ulasan
                         </button>
@@ -3546,12 +3764,14 @@
     state.cart = lsGet(LS.CART, []);
     state.myOrders = lsGet(LS.ORDERS, []);
     state.profile = Object.assign(state.profile, lsGet(LS.PROFILE, {}));
+    state.foodLocation = Object.assign(state.foodLocation, lsGet(LS.FOOD_LOC, {}));
     state.customer = getCustomerSession();
     if (state.customer) syncProfileFromCustomer(state.customer);
     state.chatCategory = lsGet(LS.CHAT_CAT, 'F&B');
     updateCartBadges();
     updateActiveOrdersBadges();
     updateHeaderAuthSlot();
+    renderFloatingFoodBar();
     syncHeaderHeightVar();
     const hdr = document.getElementById('store-sticky-header');
     if (hdr && typeof ResizeObserver === 'function') {
@@ -3562,8 +3782,710 @@
     initFirebase();
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { scope: './' })
+        .then((reg) => { state.swRegistration = reg; })
+        .catch(() => {});
     }
+  }
+
+  /* ==================== GOFOOD LOCATION, FLOATING BAR, NOTIFICATIONS & MITRA PORTAL ==================== */
+
+  function parseCoordsClient(str) {
+    if (!str) return null;
+    const p = String(str).split(',');
+    if (p.length < 2) return null;
+    const lat = Number(p[0].trim());
+    const lng = Number(p[1].trim());
+    if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) return null;
+    return { lat, lng };
+  }
+
+  function computeFoodDistanceKm(lapakCoordStr) {
+    const custLat = Number(state.foodLocation.lat);
+    const custLng = Number(state.foodLocation.lng);
+    if (isNaN(custLat) || isNaN(custLng) || !custLat || !custLng) return 0;
+    const origin = parseCoordsClient(lapakCoordStr) || state.originCoords || DEFAULT_ORIGIN;
+    const km = haversineKm(origin.lat, origin.lng, custLat, custLng) * 1.25;
+    return Math.round(km * 10) / 10;
+  }
+
+  function detectFoodGpsLocation() {
+    if (!navigator.geolocation) {
+      showToast('Browser tidak mendukung GPS. Ketik Kecamatan/Desa di kolom wilayah.', 'warning');
+      return;
+    }
+    state.foodLocation.loading = true;
+    renderMain();
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        const km = haversineKm(state.originCoords.lat, state.originCoords.lng, lat, lng) * 1.25;
+        const maksKm = Number(state.tarifKurir.maks_km) || 25;
+        state.foodLocation = {
+          lat,
+          lng,
+          label: `GPS Saya (${lat}, ${lng})`,
+          isLuarKota: km > maksKm,
+          loading: false
+        };
+        state.profile.lat = lat;
+        state.profile.lng = lng;
+        lsSet(LS.FOOD_LOC, state.foodLocation);
+        lsSet(LS.PROFILE, state.profile);
+        if (state.foodLocation.isLuarKota) {
+          state.checkout.deliveryMethod = 'AMBIL_SENDIRI';
+          state.checkout.localShippingCost = 0;
+        }
+        renderMain();
+        showToast(`Lokasi GPS terdeteksi (${km.toFixed(1)} km).`, 'success');
+      },
+      () => {
+        state.foodLocation.loading = false;
+        renderMain();
+        showToast('Izin GPS ditolak. Gunakan pencarian Kecamatan/Desa.', 'warning');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function searchFoodRegionLocation(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    const inp = document.getElementById('food-region-input');
+    const query = String((inp && inp.value) || '').trim();
+    if (!query) { showToast('Masukkan nama Kecamatan atau Desa.', 'warning'); return; }
+
+    const cacheKey = query.toLowerCase();
+    const geoCache = lsGet(LS.GEO_CACHE, {});
+    let found = geoCache[cacheKey] || null;
+
+    if (!found) {
+      state.foodLocation.loading = true;
+      renderMain();
+      try {
+        const resp = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=id&q=' + encodeURIComponent(query));
+        const arr = await resp.json();
+        if (Array.isArray(arr) && arr[0]) {
+          found = {
+            lat: Number(Number(arr[0].lat).toFixed(5)),
+            lng: Number(Number(arr[0].lon).toFixed(5)),
+            label: String(arr[0].display_name || query).split(',').slice(0, 3).join(', ')
+          };
+          geoCache[cacheKey] = found;
+          lsSet(LS.GEO_CACHE, geoCache);
+        }
+      } catch (e) {}
+      state.foodLocation.loading = false;
+    }
+
+    if (!found) {
+      renderMain();
+      showToast('Wilayah tidak ditemukan di peta. Coba nama kecamatan + kabupaten.', 'warning');
+      return;
+    }
+
+    const km = haversineKm(state.originCoords.lat, state.originCoords.lng, found.lat, found.lng) * 1.25;
+    const maksKm = Number(state.tarifKurir.maks_km) || 25;
+    state.foodLocation = {
+      lat: found.lat,
+      lng: found.lng,
+      label: found.label,
+      isLuarKota: km > maksKm,
+      loading: false
+    };
+    state.profile.kota = query;
+    state.profile.lat = found.lat;
+    state.profile.lng = found.lng;
+    lsSet(LS.FOOD_LOC, state.foodLocation);
+    lsSet(LS.PROFILE, state.profile);
+    if (state.foodLocation.isLuarKota) {
+      state.checkout.deliveryMethod = 'AMBIL_SENDIRI';
+      state.checkout.localShippingCost = 0;
+    }
+    renderMain();
+    showToast(`Wilayah ditemukan: ${found.label} (~${km.toFixed(1)} km).`, 'success');
+  }
+
+  function promptFoodItemNote(productId) {
+    const note = typeof global.prompt === 'function'
+      ? global.prompt('Tambahkan catatan khusus untuk porsi ini (contoh: sambal pisah, tanpa bawang):', '')
+      : '';
+    if (note === null) return;
+    addToCart(productId, note);
+  }
+
+  function renderFloatingFoodBar() {
+    const bar = document.getElementById('floating-food-checkout-bar');
+    if (!bar) return;
+    const modalRoot = document.getElementById('store-modal-root');
+    const modalOpen = modalRoot && !modalRoot.classList.contains('hidden');
+    const hasFood = state.cart.length > 0 && state.cart[0].kategori === 'F&B';
+
+    const chatBtn = document.querySelector('[data-floating-chat-widget]');
+    if (!hasFood || modalOpen || state.view === 'chat') {
+      bar.className = 'hidden';
+      bar.innerHTML = '';
+      if (chatBtn) { chatBtn.classList.remove('bottom-20'); }
+      return;
+    }
+
+    if (chatBtn) { chatBtn.classList.add('bottom-20'); }
+    const totalQty = state.cart.reduce((a, b) => a + b.qty, 0);
+    const subtotal = state.cart.reduce((a, b) => a + (b.harga_jual * b.qty), 0);
+    const lapakNama = state.cart[0].nama_lapak || 'Toko Resmi MQ12';
+
+    bar.className = 'fixed bottom-20 md:bottom-4 inset-x-3 max-w-2xl mx-auto z-30';
+    bar.innerHTML = `
+      <button type="button" onclick="window.I10Store.openCartModal()" class="w-full px-4 py-3 rounded-2xl i10-grad text-white border-2 i10-gold-border shadow-2xl flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition-transform">
+        <div class="flex items-center gap-2.5 min-w-0 text-left">
+          <span class="px-2.5 py-1 rounded-xl store-badge-accent text-xs font-black shrink-0">${totalQty} Item</span>
+          <div class="min-w-0">
+            <div class="text-xs font-black truncate">${esc(lapakNama)}</div>
+            <div class="text-[10px] opacity-85 truncate">Klik untuk checkout Makanan</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-sm font-black text-[#FFD700]">${esc(rp(subtotal))}</span>
+          <i class="fas fa-arrow-right text-xs text-[#FFD700]"></i>
+        </div>
+      </button>`;
+  }
+
+  /* ==================== USAHA NOTIFICATION MANAGER (BELL) ==================== */
+
+  const UsahaNotificationManager = (() => {
+    const activeListeners = [];
+    const bucketMap = {};
+    let bootTs = Date.now();
+    const seenIds = {};
+
+    function playChime() {
+      try {
+        const AudioCtx = global.AudioContext || global.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [880, 1175].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+          gain.gain.setValueAtTime(0.08, now + idx * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.18);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.14);
+          osc.stop(now + idx * 0.14 + 0.19);
+        });
+      } catch (e) {}
+    }
+
+    function showOsNotif(item) {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+      try {
+        if (state.swRegistration && typeof state.swRegistration.showNotification === 'function') {
+          state.swRegistration.showNotification(item.title || 'I10 Store MQ12', {
+            body: item.body || '',
+            tag: item.id || 'i10-store',
+            data: { url: './' }
+          });
+        } else {
+          new Notification(item.title || 'I10 Store MQ12', { body: item.body || '' });
+        }
+      } catch (e) {}
+    }
+
+    function recompute() {
+      const merged = [];
+      Object.keys(bucketMap).forEach((k) => {
+        Object.values(bucketMap[k] || {}).forEach((item) => {
+          if (item && item.id) merged.push(item);
+        });
+      });
+      merged.sort((a, b) => (Number(b.created_at_ms) || 0) - (Number(a.created_at_ms) || 0));
+      state.notifState.items = merged.slice(0, 40);
+      const unread = state.notifState.items.filter((i) => !i.is_read).length;
+      state.notifState.unreadCount = unread;
+
+      const badge = document.getElementById('header-notif-badge');
+      if (badge) {
+        badge.textContent = unread > 99 ? '99+' : String(unread);
+        badge.classList.toggle('hidden', unread <= 0);
+      }
+      if (typeof navigator !== 'undefined') {
+        try {
+          if (unread > 0 && typeof navigator.setAppBadge === 'function') navigator.setAppBadge(unread).catch(() => {});
+          else if (unread === 0 && typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(() => {});
+        } catch (e) {}
+      }
+      if (state.notifState.drawerOpen) renderNotifDrawer();
+    }
+
+    function detachAll() {
+      while (activeListeners.length) {
+        const entry = activeListeners.pop();
+        try { entry.ref.off('value', entry.cb); } catch (e) {}
+      }
+      Object.keys(bucketMap).forEach((k) => { delete bucketMap[k]; });
+      recompute();
+    }
+
+    function bindTargets(targetKeys) {
+      detachAll();
+      if (!db || !Array.isArray(targetKeys) || targetKeys.length === 0) return;
+      bootTs = Date.now();
+      targetKeys.filter(Boolean).forEach((tk) => {
+        const safeTk = fbSafeKey(tk);
+        const ref = db.ref('usaha_mq12/public/notifications/' + safeTk).limitToLast(30);
+        const cb = (snap) => {
+          const val = snap.val() || {};
+          bucketMap[safeTk] = val;
+          Object.values(val).forEach((item) => {
+            if (!item || !item.id || seenIds[item.id]) return;
+            seenIds[item.id] = true;
+            if (!item.is_read && Number(item.created_at_ms || 0) > bootTs) {
+              playChime();
+              showOsNotif(item);
+            }
+          });
+          recompute();
+        };
+        ref.on('value', cb);
+        activeListeners.push({ ref, cb, targetKey: safeTk });
+      });
+    }
+
+    return { bindTargets, detachAll, playChime, getTargetKeys: () => activeListeners.map((a) => a.targetKey) };
+  })();
+
+  function syncCustomerNotifications() {
+    if (!state.customer || !state.customer.id_pelanggan) {
+      UsahaNotificationManager.detachAll();
+      return;
+    }
+    const keys = ['CUST_' + state.customer.id_pelanggan];
+    if (state.myMitra && state.myMitra.id_lapak) {
+      keys.push('MERCHANT_' + state.myMitra.id_lapak);
+    }
+    UsahaNotificationManager.bindTargets(keys);
+  }
+
+  function openNotifDrawer() {
+    state.notifState.drawerOpen = true;
+    renderNotifDrawer();
+    const root = document.getElementById('store-modal-root');
+    if (root) root.classList.remove('hidden');
+    renderFloatingFoodBar();
+  }
+
+  function renderNotifDrawer() {
+    const root = document.getElementById('store-modal-root');
+    if (!root) return;
+    const items = state.notifState.items || [];
+    const notifSupported = typeof Notification !== 'undefined';
+    const permText = !notifSupported ? 'Tidak didukung (iOS/Safari)' : (Notification.permission === 'granted' ? 'Aktif' : 'Belum diizinkan');
+
+    root.innerHTML = `
+      <div class="w-full max-w-md store-surface rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
+        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+          <div>
+            <div class="text-[10px] font-black text-[#FFD700] uppercase">Pusat Notifikasi Realtime</div>
+            <h3 class="text-sm font-black"><i class="fas fa-bell mr-1.5"></i>Notifikasi (${state.notifState.unreadCount} belum dibaca)</h3>
+          </div>
+          <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center cursor-pointer"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="p-3 bg-black/[0.02] border-b border-black/10 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onclick="window.I10Store.enableAndTestNotifSound()" class="px-3 py-1.5 rounded-xl store-btn-secondary text-[11px] font-black cursor-pointer">
+            <i class="fas fa-volume-high mr-1"></i>Aktifkan Notif &amp; Tes Suara (${esc(permText)})
+          </button>
+          ${state.notifState.unreadCount > 0 ? `<button type="button" onclick="window.I10Store.markAllNotifsRead()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black cursor-pointer">Tandai Dibaca</button>` : ''}
+        </div>
+        <div class="p-3 overflow-y-auto space-y-2 flex-1">
+          ${!state.customer ? '<div class="p-6 text-center text-xs store-text-muted font-bold">Silakan Login terlebih dahulu untuk menerima notifikasi pesanan &amp; kedai secara realtime.</div>' : (items.length === 0 ? '<div class="p-6 text-center text-xs store-text-muted font-bold">Belum ada notifikasi baru.</div>' : items.map((n) => `
+            <div class="p-3 rounded-2xl border ${n.is_read ? 'bg-white border-gray-100 opacity-75' : 'bg-amber-50/80 border-amber-300'} space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-black store-text-main">${esc(n.title)}</span>
+                <span class="text-[9px] font-bold store-text-muted shrink-0">${esc(n.created_at_wib || '')}</span>
+              </div>
+              <div class="text-[11px] store-text-muted leading-snug">${esc(n.body)}</div>
+            </div>
+          `).join(''))}
+        </div>
+      </div>`;
+  }
+
+  async function enableAndTestNotifSound() {
+    UsahaNotificationManager.playChime();
+    if (typeof Notification === 'undefined') {
+      showToast('Suara lonceng diuji. Browser ini (Safari iOS) tidak mendukung Web Notification tanpa Add to Home Screen.', 'info');
+      return;
+    }
+    try {
+      const p = await Notification.requestPermission();
+      showToast(p === 'granted' ? 'Notifikasi HP aktif & suara berhasil diuji!' : 'Izin notifikasi ditolak browser.', p === 'granted' ? 'success' : 'warning');
+    } catch (e) {}
+    if (state.notifState.drawerOpen) renderNotifDrawer();
+  }
+
+  async function markAllNotifsRead() {
+    const keys = UsahaNotificationManager.getTargetKeys();
+    for (const tk of keys) {
+      try { await apiPost({ action: 'markNotificationsRead', target_key: tk, mark_all: true }); } catch (e) {}
+    }
+    showToast('Semua notifikasi ditandai sudah dibaca.', 'success');
+  }
+
+  /* ==================== MITRA LAPAK / PORTAL "KEDAI SAYA" ==================== */
+
+  function bindMyMitraRealtime(idLapak) {
+    if (state.mitraLiveRef) { try { state.mitraLiveRef.off(); } catch (e) {} state.mitraLiveRef = null; }
+    if (!db || !idLapak) return;
+    state.mitraLiveRef = db.ref('usaha_mq12/public/merchants/' + fbSafeKey(idLapak));
+    state.mitraLiveRef.on('value', (snap) => {
+      const v = snap.val();
+      if (v && typeof v === 'object') {
+        state.myMitra = Object.assign({}, state.myMitra || {}, v);
+        if (document.getElementById('mitra-portal-modal')) renderMitraModal();
+      }
+    });
+  }
+
+  async function fetchMyMitraSilent() {
+    if (!state.customer || !state.customer.id_pelanggan) return;
+    try {
+      const res = await apiPost({ action: 'getMyMitraDashboard', id_pelanggan: state.customer.id_pelanggan });
+      if (res && res.has_merchant && res.merchant) {
+        state.myMitra = res.merchant;
+        state.myMitraMenus = res.menus || [];
+        state.myMitraOrders = res.orders || [];
+        state.myMitraWallet = res.wallet || state.myMitraWallet;
+        bindMyMitraRealtime(res.merchant.id_lapak);
+        syncCustomerNotifications();
+      }
+    } catch (e) {}
+  }
+
+  async function openMitraPortal() {
+    if (!state.customer) { openAuthModal('login'); return; }
+    state.mitraModal.loading = true;
+    state.mitraModal.error = '';
+    state.mitraModal.resubmitMode = false;
+    renderMitraModal();
+    const root = document.getElementById('store-modal-root');
+    if (root) root.classList.remove('hidden');
+    renderFloatingFoodBar();
+
+    try {
+      const res = await apiPost({ action: 'getMyMitraDashboard', id_pelanggan: state.customer.id_pelanggan });
+      state.myMitra = res.has_merchant ? res.merchant : null;
+      state.myMitraMenus = res.menus || [];
+      state.myMitraOrders = res.orders || [];
+      state.myMitraWallet = res.wallet || state.myMitraWallet;
+      if (state.myMitra && state.myMitra.id_lapak) {
+        bindMyMitraRealtime(state.myMitra.id_lapak);
+        syncCustomerNotifications();
+      }
+    } catch (e) {
+      state.mitraModal.error = e.message || 'Gagal memuat data kedai.';
+    }
+    state.mitraModal.loading = false;
+    renderMitraModal();
+  }
+
+  function renderMitraModal() {
+    const root = document.getElementById('store-modal-root');
+    if (!root) return;
+    const mm = state.mitraModal;
+    const m = state.myMitra;
+    const status = m ? String(m.status_approval || 'PENDING').toUpperCase() : '';
+
+    let bodyHtml = '';
+    if (mm.loading) {
+      bodyHtml = '<div class="py-12 text-center text-xs font-bold store-text-muted"><i class="fas fa-spinner fa-spin text-xl i10-text-primary mb-2"></i><div>Memuat Portal Kedai Makanan...</div></div>';
+    } else if (!m || (status === 'DITOLAK' && mm.resubmitMode)) {
+      bodyHtml = `
+        <form onsubmit="window.I10Store.submitRegisterMitra(event)" class="space-y-3">
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-bold">
+            <i class="fas fa-store text-[#800000] mr-1"></i>Daftarkan dapur/kedai makanan Anda. Setelah diverifikasi Admin POS, menu Anda langsung tampil di etalase Makanan I10-Store.
+          </div>
+          <input type="text" id="mitra-nama" required value="${esc((m && m.nama_lapak) || '')}" placeholder="Nama Kedai / Warung *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+          <textarea id="mitra-desc" rows="2" placeholder="Deskripsi singkat menu andalan..." class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold">${esc((m && m.deskripsi_lapak) || '')}</textarea>
+          <div class="space-y-1">
+            <label class="text-[10px] font-extrabold uppercase store-text-muted">Foto Profil Kedai (Opsional)</label>
+            <input type="file" accept="image/*" onchange="window.I10Store.onSelectMitraPhoto(this)" class="w-full text-[11px] file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-[#800000] file:text-[#FFD700] file:font-black" />
+          </div>
+          <input type="text" id="mitra-alamat" required value="${esc((m && m.alamat_dapur) || '')}" placeholder="Alamat Lengkap Dapur *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+          <div class="grid grid-cols-2 gap-2">
+            <input type="text" id="mitra-kota" required value="${esc((m && m.kota_lapak) || '')}" placeholder="Kota / Kecamatan *" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+            <input type="text" id="mitra-jam" value="${esc((m && m.jam_operasional) || '08:00 - 20:00 WIB')}" placeholder="Jam Operasional" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+          </div>
+          <div class="flex gap-2">
+            <input type="text" id="mitra-gps" required value="${esc((m && m.koordinat_gps) || '')}" placeholder="Koordinat GPS (-7.xxxx, 112.xxxx) *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold" />
+            <button type="button" onclick="window.I10Store.detectMitraGps()" class="px-3 py-2 rounded-xl store-btn-secondary text-[11px] font-black cursor-pointer shrink-0">📍 GPS</button>
+          </div>
+          <input type="text" id="mitra-rek" required value="${esc((m && m.info_rekening_pencairan) || '')}" placeholder="Info Rekening Pencairan (Bank - No.Rek - A.n) *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+          <button type="submit" ${mm.saving ? 'disabled' : ''} class="w-full py-3 rounded-xl i10-grad text-[#FFD700] text-xs font-black shadow cursor-pointer">
+            <i class="fas ${mm.saving ? 'fa-spinner fa-spin' : 'fa-paper-plane'} mr-1"></i>${mm.saving ? 'Mengirim Pengajuan...' : (mm.resubmitMode ? 'Kirim Ulang Pengajuan Kedai' : 'Ajukan Pendaftaran Kedai')}
+          </button>
+        </form>`;
+    } else if (status === 'PENDING') {
+      bodyHtml = `
+        <div class="rounded-2xl p-5 bg-amber-50 border-2 border-amber-300 text-center space-y-3">
+          <div class="w-14 h-14 rounded-2xl mx-auto i10-grad text-[#FFD700] flex items-center justify-center text-2xl shadow"><i class="fas fa-hourglass-half"></i></div>
+          <div class="text-[10px] font-black uppercase text-amber-800 tracking-wider">Kartu Bukti Pengajuan Kedai</div>
+          <div class="text-base font-black text-[#000080]">${esc(m.nama_lapak)}</div>
+          <div class="inline-block px-3 py-1 rounded-lg bg-white border border-amber-300 font-mono text-xs font-black text-[#800000]">${esc(m.id_lapak)}</div>
+          <div class="text-xs font-extrabold text-amber-950">Status: <span class="px-2 py-0.5 rounded-full bg-amber-200">Menunggu Verifikasi Admin POS</span></div>
+          <p class="text-[11px] text-slate-600">Halaman ini terhubung realtime ke Firebase. Begitu Admin POS menyetujui, Portal Kelola Kedai Saya otomatis terbuka.</p>
+        </div>`;
+    } else if (status === 'DITOLAK') {
+      bodyHtml = `
+        <div class="rounded-2xl p-5 bg-rose-50 border-2 border-rose-300 space-y-3 text-center">
+          <i class="fas fa-circle-xmark text-3xl text-rose-600"></i>
+          <div class="text-sm font-black text-rose-800">Pengajuan Kedai Ditolak (${esc(m.id_lapak)})</div>
+          <div class="p-3 rounded-xl bg-white border border-rose-200 text-xs text-rose-900 font-bold">Alasan: ${esc(m.alasan_tolak || 'Data kurang lengkap.')}</div>
+          <button type="button" onclick="window.I10Store.startMitraResubmit()" class="w-full py-2.5 rounded-xl i10-grad text-[#FFD700] text-xs font-black cursor-pointer">
+            <i class="fas fa-rotate-right mr-1"></i>Perbaiki &amp; Ajukan Ulang
+          </button>
+        </div>`;
+    } else if (status === 'SUSPEND') {
+      bodyHtml = `
+        <div class="rounded-2xl p-5 bg-slate-100 border border-slate-300 text-center space-y-2">
+          <i class="fas fa-ban text-3xl text-slate-500"></i>
+          <div class="text-sm font-black text-slate-800">Kedai Dibekukan Sementara</div>
+          <p class="text-xs text-slate-600">${esc(m.alasan_tolak || 'Silakan hubungi Admin POS untuk aktivasi kembali.')}</p>
+        </div>`;
+    } else {
+      // STATUS === AKTIF -> PORTAL KELOLA KEDAI SAYA (3 TAB)
+      const isBuka = m.is_buka === true || String(m.is_buka).toUpperCase() === 'YA';
+      const w = state.myMitraWallet || {};
+      bodyHtml = `
+        <div class="space-y-3">
+          <div class="rounded-2xl p-3.5 bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-black text-emerald-950 truncate">${esc(m.nama_lapak)} <span class="font-mono text-[10px] text-emerald-700">(${esc(m.id_lapak)})</span></div>
+              <div class="text-[10px] font-bold text-emerald-800">Status Kedai: <strong>${isBuka ? 'BUKA (Menerima Order)' : 'TUTUP SEMENTARA'}</strong></div>
+            </div>
+            <button type="button" onclick="window.I10Store.toggleMitraOpen()" class="px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer ${isBuka ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'}">
+              ${isBuka ? 'Tutup Kedai' : 'Buka Kedai'}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-1.5 bg-black/5 p-1 rounded-xl">
+            <button type="button" onclick="window.I10Store.setMitraTab('menus')" class="py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${mm.tab === 'menus' ? 'store-btn-primary shadow-xs' : 'store-text-muted'}">Menu Saya (${state.myMitraMenus.length})</button>
+            <button type="button" onclick="window.I10Store.setMitraTab('orders')" class="py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${mm.tab === 'orders' ? 'store-btn-primary shadow-xs' : 'store-text-muted'}">Pesanan (${state.myMitraOrders.length})</button>
+            <button type="button" onclick="window.I10Store.setMitraTab('wallet')" class="py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${mm.tab === 'wallet' ? 'store-btn-primary shadow-xs' : 'store-text-muted'}">Dompet</button>
+          </div>
+
+          ${mm.tab === 'menus' ? `
+            <form onsubmit="window.I10Store.submitSaveMitraMenu(event)" class="rounded-2xl p-3.5 bg-black/[0.02] border border-black/10 space-y-2">
+              <div class="text-xs font-black i10-text-secondary">${mm.editMenuId ? 'Edit Menu' : '+ Tambah Menu Makanan Baru'}</div>
+              <input type="text" id="mm-nama" required placeholder="Nama Menu *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+              <div class="grid grid-cols-3 gap-2">
+                <input type="text" id="mm-sub" placeholder="Sub-kategori (Nasi/Minuman)" class="px-2.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+                <input type="number" id="mm-harga" required min="1000" placeholder="Harga (Rp) *" class="px-2.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+                <input type="number" id="mm-kuota" required min="0" value="15" placeholder="Kuota *" class="px-2.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+              </div>
+              <input type="text" id="mm-desc" placeholder="Deskripsi menu..." class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold" />
+              <button type="submit" ${mm.saving ? 'disabled' : ''} class="w-full py-2 rounded-xl store-btn-primary text-xs font-black cursor-pointer">${mm.saving ? 'Menyimpan...' : 'Simpan Menu ke Etalase'}</button>
+            </form>
+            <div class="space-y-2">
+              ${state.myMitraMenus.length === 0 ? '<div class="text-center py-4 text-xs store-text-muted">Belum ada menu. Tambahkan menu pertama Anda di atas!</div>' : state.myMitraMenus.map((mn) => `
+                <div class="p-3 rounded-xl bg-white border border-gray-200 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-xs font-black truncate">${esc(mn.nama_produk)}</div>
+                    <div class="text-[10px] store-text-muted">${esc(mn.sub_kategori || 'Menu')} &bull; <strong class="store-price">${esc(rp(mn.harga_jual))}</strong> &bull; Sisa ${mn.stok_tersedia} porsi</div>
+                  </div>
+                  <button type="button" onclick="window.I10Store.editMitraMenu('${esc(mn.product_id)}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[10px] font-black cursor-pointer shrink-0">Edit</button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${mm.tab === 'orders' ? `
+            <div class="space-y-2.5">
+              ${state.myMitraOrders.length === 0 ? '<div class="text-center py-6 text-xs store-text-muted">Belum ada pesanan masuk untuk kedai Anda.</div>' : state.myMitraOrders.map((o) => {
+                const st = String(o.status_order || '');
+                const isPaidReady = ['Diproses', 'SEDANG_DIMASAK', 'SIAP_DIAMBIL', 'DIANTAR_KURIR'].includes(st);
+                return `
+                  <div class="p-3 rounded-2xl bg-white border border-gray-200 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-mono font-black text-[#000080]">${esc(o.order_id)}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">${esc(st)}</span>
+                    </div>
+                    <div class="text-[11px] font-bold text-slate-700">${esc(o.customer_nama)} &bull; ${esc(o.metode_kirim)} &bull; <strong>${esc(rp(o.subtotal_produk))}</strong></div>
+                    <div class="space-y-1 bg-slate-50 p-2 rounded-xl text-[11px]">
+                      ${(o.items || []).map((it) => `<div><strong>${it.qty}x</strong> ${esc(it.nama_produk)}${it.catatan_item ? ` <span class="text-amber-800 font-bold">[${esc(it.catatan_item)}]</span>` : ''}</div>`).join('')}
+                    </div>
+                    ${isPaidReady ? `
+                      <div class="flex flex-wrap gap-1.5">
+                        ${(st === 'Diproses' || st === 'SEDANG_DIMASAK') ? `
+                          <button type="button" onclick="window.I10Store.mitraUpdateOrderStatus('${esc(o.order_id)}','SIAP_DIAMBIL')" class="px-2.5 py-1.5 rounded-lg bg-[#000080] text-[#FFD700] text-[10px] font-black cursor-pointer">Siap Diambil</button>
+                          <button type="button" onclick="window.I10Store.mitraUpdateOrderStatus('${esc(o.order_id)}','DIANTAR_KURIR')" class="px-2.5 py-1.5 rounded-lg bg-amber-600 text-white text-[10px] font-black cursor-pointer">Diantar Kurir</button>
+                        ` : ''}
+                        <button type="button" onclick="window.I10Store.mitraUpdateOrderStatus('${esc(o.order_id)}','SELESAI')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer">Tandai Selesai</button>
+                      </div>
+                    ` : `<div class="text-[10px] text-slate-400 font-bold">${st === 'Selesai' || st === 'SELESAI' ? 'Pesanan telah selesai.' : 'Menunggu verifikasi pembayaran oleh Kasir POS.'}</div>`}
+                  </div>`;
+              }).join('')}
+            </div>
+          ` : ''}
+
+          ${mm.tab === 'wallet' ? `
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+                <div class="text-[10px] font-extrabold text-amber-800">Saldo Belum Cair</div>
+                <div class="text-base font-black text-[#800000]">${esc(rp(w.belum_cair || 0))}</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+                <div class="text-[10px] font-extrabold text-emerald-800">Sudah Dicairkan</div>
+                <div class="text-base font-black text-emerald-700">${esc(rp(w.sudah_cair || 0))}</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] font-extrabold text-slate-500">Total Penjualan Kotor</div>
+                <div class="text-sm font-black text-slate-800">${esc(rp(w.total_kotor || 0))}</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] font-extrabold text-slate-500">Fee Platform (${w.persen_fee_platform || 10}%)</div>
+                <div class="text-sm font-black text-slate-800">${esc(rp(w.total_fee || 0))}</div>
+              </div>
+            </div>
+            <div class="text-[11px] store-text-muted bg-black/[0.02] p-3 rounded-xl border border-black/10">Rekening Pencairan: <strong>${esc(m.info_rekening_pencairan || '-')}</strong></div>
+          ` : ''}
+        </div>`;
+    }
+
+    root.innerHTML = `
+      <div id="mitra-portal-modal" class="w-full max-w-lg store-surface rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+          <div>
+            <div class="text-[10px] font-black text-[#FFD700] uppercase">Kemitraan Dapur Eksternal I10-Store</div>
+            <h3 class="text-sm font-black"><i class="fas fa-store mr-1.5"></i>${m ? 'Portal Kedai Saya' : 'Buka Kedai Makanan'}</h3>
+          </div>
+          <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center cursor-pointer"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="p-4 overflow-y-auto space-y-3">
+          ${mm.error ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">${esc(mm.error)}</div>` : ''}
+          ${bodyHtml}
+        </div>
+      </div>`;
+  }
+
+  async function onSelectMitraPhoto(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    try {
+      const comp = await compressAvatar256(file);
+      state.mitraModal.fotoBase64 = comp.dataUrl;
+      state.mitraModal.fotoPreview = comp.dataUrl;
+      showToast('Foto kedai siap diunggah.', 'success');
+    } catch (e) {
+      showToast('Gagal memproses foto kedai.', 'error');
+    }
+  }
+
+  function detectMitraGps() {
+    if (!navigator.geolocation) { showToast('Browser tidak mendukung GPS.', 'warning'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const inp = document.getElementById('mitra-gps');
+        if (inp) inp.value = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+        showToast('Koordinat GPS dapur terisi!', 'success');
+      },
+      () => showToast('Gagal mengambil GPS. Ketik manual lat, lng.', 'warning'),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function submitRegisterMitra(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.customer) return;
+    const g = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    state.mitraModal.saving = true; state.mitraModal.error = ''; renderMitraModal();
+    try {
+      const res = await apiPost({
+        action: 'registerMitraLapak',
+        id_pelanggan: state.customer.id_pelanggan,
+        nama_lapak: g('mitra-nama'),
+        deskripsi_lapak: g('mitra-desc'),
+        alamat_dapur: g('mitra-alamat'),
+        kota_lapak: g('mitra-kota'),
+        jam_operasional: g('mitra-jam'),
+        koordinat_gps: g('mitra-gps'),
+        info_rekening_pencairan: g('mitra-rek'),
+        foto_base64: state.mitraModal.fotoBase64 || ''
+      });
+      state.myMitra = res.merchant;
+      state.mitraModal.resubmitMode = false;
+      state.mitraModal.fotoBase64 = '';
+      bindMyMitraRealtime(res.id_lapak);
+      syncCustomerNotifications();
+      showToast('Pengajuan kedai berhasil dikirim! Menunggu verifikasi Admin POS.', 'success');
+    } catch (e) {
+      state.mitraModal.error = e.message || 'Gagal mengajukan kedai.';
+    }
+    state.mitraModal.saving = false;
+    renderMitraModal();
+  }
+
+  async function toggleMitraOpen() {
+    if (!state.customer || !state.myMitra) return;
+    try {
+      const res = await apiPost({ action: 'toggleMitraLapakOpen', id_pelanggan: state.customer.id_pelanggan });
+      if (res.merchant) state.myMitra = res.merchant;
+      showToast(res.is_buka ? 'Kedai kini BUKA!' : 'Kedai ditutup sementara.', 'success');
+      renderMitraModal();
+    } catch (e) { showToast(e.message || 'Gagal mengubah status kedai.', 'error'); }
+  }
+
+  async function submitSaveMitraMenu(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.customer) return;
+    const g = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    state.mitraModal.saving = true; renderMitraModal();
+    try {
+      await apiPost({
+        action: 'saveMitraMenu',
+        id_pelanggan: state.customer.id_pelanggan,
+        product_id: state.mitraModal.editMenuId || '',
+        nama_produk: g('mm-nama'),
+        sub_kategori: g('mm-sub') || 'Menu Utama',
+        harga_jual: Number(g('mm-harga')) || 0,
+        kuota_harian: Number(g('mm-kuota')) || 0,
+        deskripsi: g('mm-desc')
+      });
+      state.mitraModal.editMenuId = '';
+      showToast('Menu berhasil disimpan & langsung tampil di etalase!', 'success');
+      await openMitraPortal();
+    } catch (e) {
+      state.mitraModal.saving = false;
+      state.mitraModal.error = e.message || 'Gagal menyimpan menu.';
+      renderMitraModal();
+    }
+  }
+
+  function editMitraMenu(productId) {
+    const mn = state.myMitraMenus.find((x) => x.product_id === productId);
+    if (!mn) return;
+    state.mitraModal.editMenuId = productId;
+    renderMitraModal();
+    requestAnimationFrame(() => {
+      const s = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      s('mm-nama', mn.nama_produk || '');
+      s('mm-sub', mn.sub_kategori || '');
+      s('mm-harga', mn.harga_jual || 0);
+      s('mm-kuota', mn.stok_fisik || 0);
+      s('mm-desc', mn.deskripsi || '');
+    });
+  }
+
+  async function mitraUpdateOrderStatus(orderId, statusOrder) {
+    if (!state.customer) return;
+    try {
+      await apiPost({ action: 'updateMitraOrderStatus', id_pelanggan: state.customer.id_pelanggan, order_id: orderId, status_order: statusOrder });
+      showToast(`Status pesanan ${orderId} diperbarui ke ${statusOrder}.`, 'success');
+      await openMitraPortal();
+    } catch (e) { showToast(e.message || 'Gagal memperbarui status pesanan.', 'error'); }
   }
 
   global.I10Store = {
@@ -3572,29 +4494,49 @@
     closeModal,
     setCategory: (c) => {
       state.activeCategory = c;
+      if (c !== 'F&B') state.foodSubCategory = 'ALL';
       state.view = 'catalog';
       renderMain();
       requestAnimationFrame(() => {
-        const dock = document.getElementById('floating-cat-dock');
-        if (dock) {
-          const btns = dock.querySelectorAll('[data-cat-key]');
+        const dockEl = document.getElementById('floating-cat-dock');
+        if (dockEl) {
+          const btns = dockEl.querySelectorAll('[data-cat-key]');
           for (let i = 0; i < btns.length; i++) {
             if (btns[i].getAttribute('data-cat-key') === c) {
-              btns[i].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+              const btnEl = btns[i];
+              if (typeof dockEl.scrollTo === 'function') {
+                dockEl.scrollTo({ left: btnEl.offsetLeft - (dockEl.clientWidth / 2) + (btnEl.offsetWidth / 2), behavior: 'smooth' });
+              }
               break;
             }
           }
         }
-        const gridAnchor = document.getElementById('catalog-products-section');
-        if (gridAnchor && typeof global.scrollTo === 'function') {
-          const hdr = document.getElementById('store-sticky-header');
-          const hdrH = hdr ? Math.ceil(hdr.getBoundingClientRect().height) : 64;
-          const dockH = dock ? Math.ceil(dock.getBoundingClientRect().height) : 68;
-          const targetY = Math.max(0, gridAnchor.getBoundingClientRect().top + global.scrollY - hdrH - dockH - 24);
+        const catalogSection = document.getElementById('catalog-products-section');
+        if (catalogSection && typeof global.scrollTo === 'function') {
+          const hdr = document.querySelector('header');
+          const hdrH = hdr ? hdr.offsetHeight : 64;
+          const targetY = Math.max(0, catalogSection.getBoundingClientRect().top + global.scrollY - hdrH - 12);
           global.scrollTo({ top: targetY, behavior: 'smooth' });
         }
       });
     },
+    setFoodSubCategory: (sc) => { state.foodSubCategory = sc || 'ALL'; renderMain(); },
+    detectFoodGpsLocation,
+    searchFoodRegionLocation,
+    promptFoodItemNote,
+    openNotifDrawer,
+    enableAndTestNotifSound,
+    markAllNotifsRead,
+    openMitraPortal,
+    onSelectMitraPhoto,
+    detectMitraGps,
+    submitRegisterMitra,
+    toggleMitraOpen,
+    setMitraTab: (t) => { state.mitraModal.tab = t; renderMitraModal(); },
+    startMitraResubmit: () => { state.mitraModal.resubmitMode = true; renderMitraModal(); },
+    submitSaveMitraMenu,
+    editMitraMenu,
+    mitraUpdateOrderStatus,
     setSortBy: (s) => { state.sortBy = s || 'recommended'; renderMain(); },
     openProductDetail,
     openReviewFromOrder,
