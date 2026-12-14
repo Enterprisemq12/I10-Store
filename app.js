@@ -24,6 +24,7 @@
     CART: 'i10_store_cart',
     ORDERS: 'i10_store_orders',
     PROFILE: 'i10_store_profile',
+    CUSTOMER: 'i10_store_customer',
     IDEM: 'i10_store_idem_key',
     CHAT_CAT: 'i10_store_chat_cat'
   };
@@ -68,6 +69,25 @@
     selectedVariantByProd: {},
     cart: [], // [{ product_id, sku_id, nama_produk, nama_varian, kategori, harga_jual, berat_gram, qty, foto_url }]
     profile: { nama: '', wa: '', email: '', alamat: '', kota: '', lat: '', lng: '' },
+    customer: null,
+    pendingCheckoutAfterAuth: false,
+    authModal: { tab: 'login', submitting: false, error: '' },
+    acctModal: {
+      section: 'profile', // profile | email | pin
+      avatarPreview: '',
+      avatarBase64: '',
+      avatarSizeKb: 0,
+      savingProfile: false,
+      otpSent: false,
+      otpEmail: '',
+      otpRemaining: 0,
+      otpTimer: null,
+      otpDigits: ['', '', '', '', '', ''],
+      sendingOtp: false,
+      verifyingOtp: false,
+      savingPin: false,
+      error: ''
+    },
     checkout: {
       deliveryMethod: 'AMBIL_SENDIRI', // AMBIL_SENDIRI | KURIR_LOKAL | EKSPEDISI | DIGITAL
       distanceKm: 0,
@@ -692,7 +712,7 @@
 
   function addDetailToCart() {
     const { productId, skuId, qty, note } = state.detail;
-    if (!productId) return;
+    if (!productId) return false;
     if (skuId) state.selectedVariantByProd[productId] = skuId;
     if (note && note.trim()) {
       state.checkout.catatan = state.checkout.catatan
@@ -700,12 +720,549 @@
         : note.trim();
     }
     const count = Math.max(1, Number(qty) || 1);
+    const totalBefore = state.cart.reduce((a, b) => a + b.qty, 0);
     for (let i = 0; i < count; i++) {
       const before = state.cart.reduce((a, b) => a + b.qty, 0);
       addToCart(productId);
       const after = state.cart.reduce((a, b) => a + b.qty, 0);
       if (after === before) break;
     }
+    return state.cart.reduce((a, b) => a + b.qty, 0) > totalBefore;
+  }
+
+  function isCustomerAuthActive() {
+    return String(state.config.REQUIRE_CUSTOMER_AUTH || 'true').trim().toLowerCase() !== 'false';
+  }
+
+  function checkoutFromDetail() {
+    const added = addDetailToCart();
+    if (!added) return; // diblokir aturan 1 CO = 1 Kategori atau stok habis
+    state.view = 'catalog';
+    renderMain();
+    if (!state.customer && isCustomerAuthActive()) {
+      state.pendingCheckoutAfterAuth = true;
+      openAuthModal('login');
+      showToast('Silakan Login atau Daftar untuk melanjutkan Checkout.', 'info');
+      return;
+    }
+    openCartModal();
+  }
+
+  /* ==================== AKUN PELANGGAN, AVATAR 256x256 & OTP 30 DETIK ==================== */
+
+  function syncProfileFromCustomer(cust) {
+    if (!cust) return;
+    state.profile.nama = cust.nama || state.profile.nama;
+    if (cust.no_telp_full) state.profile.wa = cust.no_telp_full;
+    if (cust.email) state.profile.email = cust.email;
+    lsSet(LS.PROFILE, state.profile);
+  }
+
+  function updateHeaderAuthSlot() {
+    const slot = document.getElementById('header-auth-slot');
+    if (!slot) return;
+    const c = state.customer;
+    if (!c || !c.id_pelanggan) {
+      slot.innerHTML = `<button type="button" onclick="window.I10Store.openAuthModal('login')" class="px-2.5 sm:px-3 py-2 rounded-xl border-2 i10-gold-border bg-white/10 hover:bg-white/20 text-xs font-black shadow flex items-center gap-1.5 cursor-pointer whitespace-nowrap" style="color:var(--store-accent)">
+        <i class="fas fa-user"></i><span class="hidden sm:inline">Daftar / Login</span>
+      </button>`;
+      return;
+    }
+    const shortName = String(c.nama || 'Akun').trim().split(/\s+/)[0].slice(0, 12);
+    const avatarHtml = c.foto_url
+      ? `<img src="${escapeHtml(c.foto_url)}" alt="${escapeHtml(c.nama)}" onerror="this.outerHTML='<span class=\\'w-6 h-6 rounded-full i10-grad border i10-gold-border flex items-center justify-center text-[10px] font-black\\' style=\\'color:var(--store-accent)\\'>${escapeHtml(getInitials(c.nama))}</span>'" class="w-6 h-6 rounded-full object-cover border i10-gold-border shrink-0" />`
+      : `<span class="w-6 h-6 rounded-full i10-grad border i10-gold-border flex items-center justify-center text-[10px] font-black shrink-0" style="color:var(--store-accent)">${escapeHtml(getInitials(c.nama))}</span>`;
+    slot.innerHTML = `<button type="button" onclick="window.I10Store.openAccountSettingsModal()" class="pl-1.5 pr-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border i10-gold-border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer whitespace-nowrap" style="color:var(--store-primary-text)">
+      ${avatarHtml}
+      <span class="hidden sm:inline max-w-[90px] truncate">${escapeHtml(shortName)}</span>
+      <span class="text-[10px] opacity-90">&#9662;</span>
+    </button>`;
+  }
+
+  function compressAvatar256(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file foto.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('File bukan gambar yang valid.'));
+        img.onload = () => {
+          const size = 256;
+          const cv = document.createElement('canvas');
+          cv.width = size;
+          cv.height = size;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, size, size);
+          const minSide = Math.min(img.width, img.height);
+          const sx = (img.width - minSide) / 2;
+          const sy = (img.height - minSide) / 2;
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+          let quality = 0.82;
+          let dataUrl = cv.toDataURL('image/jpeg', quality);
+          let bytes = Math.round((dataUrl.length * 3) / 4);
+          while (bytes > 70 * 1024 && quality > 0.32) {
+            quality -= 0.08;
+            dataUrl = cv.toDataURL('image/jpeg', quality);
+            bytes = Math.round((dataUrl.length * 3) / 4);
+          }
+          resolve({ dataUrl, sizeKb: Math.round(bytes / 1024) });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openAuthModal(tab) {
+    state.authModal = { tab: tab === 'register' ? 'register' : 'login', submitting: false, error: '' };
+    renderAuthModal();
+    const root = document.getElementById('store-modal-root');
+    if (root) root.classList.remove('hidden');
+  }
+
+  function renderAuthModal() {
+    const root = document.getElementById('store-modal-root');
+    if (!root) return;
+    const am = state.authModal;
+    const isReg = am.tab === 'register';
+    const allowGuestSkip = state.pendingCheckoutAfterAuth && String(state.config.REQUIRE_CUSTOMER_AUTH || '').trim().toLowerCase() !== 'true';
+    root.innerHTML = `
+      <div class="w-full max-w-md store-surface rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+          <div>
+            <div class="text-[10px] font-black uppercase" style="color:var(--store-accent)">Akun Pelanggan I10 Store</div>
+            <h3 class="text-sm font-black">${isReg ? 'Daftar Akun Baru' : 'Masuk ke Akun Anda'}</h3>
+          </div>
+          <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"><i class="fas fa-times"></i></button>
+        </div>
+
+        <div class="p-4 sm:p-5 overflow-y-auto space-y-4">
+          <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-black/5">
+            <button type="button" onclick="window.I10Store.switchAuthTab('login')" class="py-2 rounded-lg text-xs font-black cursor-pointer ${!isReg ? 'store-btn-primary shadow' : 'store-text-muted'}">Login</button>
+            <button type="button" onclick="window.I10Store.switchAuthTab('register')" class="py-2 rounded-lg text-xs font-black cursor-pointer ${isReg ? 'store-btn-primary shadow' : 'store-text-muted'}">Daftar</button>
+          </div>
+
+          ${am.error ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">${escapeHtml(am.error)}</div>` : ''}
+
+          ${!isReg ? `
+            <form onsubmit="window.I10Store.submitCustomerLogin(event)" class="space-y-3">
+              <div>
+                <label class="block text-[11px] font-extrabold i10-text-secondary mb-1">Email atau No. Telepon *</label>
+                <input type="text" id="auth-login-id" required placeholder="email@contoh.com atau 0812..." class="w-full px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-bold text-slate-900" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-extrabold i10-text-secondary mb-1">PIN / Password (6 Digit) *</label>
+                <input type="password" id="auth-login-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="••••••" class="w-full px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-mono font-black tracking-widest text-slate-900" />
+              </div>
+              <button type="submit" ${am.submitting ? 'disabled' : ''} class="w-full py-3 rounded-xl store-btn-primary border i10-gold-border text-xs font-black shadow cursor-pointer">
+                <i class="fas ${am.submitting ? 'fa-spinner fa-spin' : 'fa-right-to-bracket'} mr-1.5"></i>${am.submitting ? 'Memverifikasi...' : 'Masuk Sekarang'}
+              </button>
+            </form>
+          ` : `
+            <form onsubmit="window.I10Store.submitCustomerRegister(event)" class="space-y-3">
+              <input type="text" id="auth-reg-nama" required placeholder="Nama Lengkap *" class="w-full px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-bold text-slate-900" />
+              <input type="email" id="auth-reg-email" required placeholder="Alamat Email Aktif *" class="w-full px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-bold text-slate-900" />
+              <div class="flex gap-2">
+                <select id="auth-reg-cc" class="w-24 px-2 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-black text-slate-900">
+                  <option value="+62" selected>+62</option><option value="+60">+60</option><option value="+65">+65</option><option value="+966">+966</option>
+                </select>
+                <input type="tel" id="auth-reg-phone" required placeholder="812xxxx *" class="flex-1 px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-bold text-slate-900" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <input type="password" id="auth-reg-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="PIN 6 Digit *" class="px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-mono font-black text-slate-900" />
+                <input type="password" id="auth-reg-pin2" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="Ulangi PIN *" class="px-3 py-2.5 rounded-xl bg-gray-50 border border-gray-200 text-xs font-mono font-black text-slate-900" />
+              </div>
+              <button type="submit" ${am.submitting ? 'disabled' : ''} class="w-full py-3 rounded-xl store-btn-primary border i10-gold-border text-xs font-black shadow cursor-pointer">
+                <i class="fas ${am.submitting ? 'fa-spinner fa-spin' : 'fa-user-plus'} mr-1.5"></i>${am.submitting ? 'Mendaftarkan...' : 'Daftar & Masuk'}
+              </button>
+            </form>
+          `}
+
+          ${allowGuestSkip ? `
+            <button type="button" onclick="window.I10Store.continueGuestCheckout()" class="w-full py-2 rounded-xl bg-black/5 hover:bg-black/10 text-[11px] font-extrabold store-text-muted cursor-pointer">
+              Lanjutkan Checkout Tanpa Login &rarr;
+            </button>
+          ` : ''}
+        </div>
+      </div>`;
+  }
+
+  function finishAuthSuccess(customerObj) {
+    state.customer = customerObj;
+    lsSet(LS.CUSTOMER, customerObj);
+    syncProfileFromCustomer(customerObj);
+    updateHeaderAuthSlot();
+    const shouldOpenCheckout = Boolean(state.pendingCheckoutAfterAuth);
+    state.pendingCheckoutAfterAuth = false;
+    closeModal();
+    showToast(`Selamat datang, ${customerObj.nama}!`, 'success');
+    if (shouldOpenCheckout) {
+      openCartModal();
+    }
+  }
+
+  async function submitCustomerLogin(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    const identifier = String(((document.getElementById('auth-login-id') || {}).value) || '').trim();
+    const pin = String(((document.getElementById('auth-login-pin') || {}).value) || '').trim();
+    state.authModal.submitting = true; state.authModal.error = ''; renderAuthModal();
+    try {
+      const res = await apiPost({ action: 'loginCustomer', identifier, pin });
+      state.authModal.submitting = false;
+      finishAuthSuccess(res.customer);
+    } catch (e) {
+      state.authModal.submitting = false;
+      state.authModal.error = e.message || 'Login gagal.';
+      renderAuthModal();
+    }
+  }
+
+  async function submitCustomerRegister(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    const g = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    const pin = g('auth-reg-pin');
+    const pin2 = g('auth-reg-pin2');
+    if (!/^\d{6}$/.test(pin)) { state.authModal.error = 'PIN wajib 6 digit angka.'; renderAuthModal(); return; }
+    if (pin !== pin2) { state.authModal.error = 'Konfirmasi PIN tidak cocok.'; renderAuthModal(); return; }
+    state.authModal.submitting = true; state.authModal.error = ''; renderAuthModal();
+    try {
+      const res = await apiPost({
+        action: 'registerCustomer',
+        nama: g('auth-reg-nama'),
+        email: g('auth-reg-email'),
+        kode_negara: g('auth-reg-cc') || '+62',
+        no_telp: g('auth-reg-phone'),
+        pin
+      });
+      state.authModal.submitting = false;
+      finishAuthSuccess(res.customer);
+    } catch (e) {
+      state.authModal.submitting = false;
+      state.authModal.error = e.message || 'Pendaftaran gagal.';
+      renderAuthModal();
+    }
+  }
+
+  function clearAccountOtpTimer() {
+    if (state.acctModal.otpTimer) {
+      clearInterval(state.acctModal.otpTimer);
+      state.acctModal.otpTimer = null;
+    }
+  }
+
+  function openAccountSettingsModal() {
+    if (!state.customer) { openAuthModal('login'); return; }
+    clearAccountOtpTimer();
+    state.acctModal = {
+      section: 'profile',
+      avatarPreview: state.customer.foto_url || '',
+      avatarBase64: '',
+      avatarSizeKb: 0,
+      savingProfile: false,
+      otpSent: false,
+      otpEmail: '',
+      otpRemaining: 0,
+      otpTimer: null,
+      otpDigits: ['', '', '', '', '', ''],
+      sendingOtp: false,
+      verifyingOtp: false,
+      savingPin: false,
+      error: ''
+    };
+    renderAccountSettingsModal();
+    const root = document.getElementById('store-modal-root');
+    if (root) root.classList.remove('hidden');
+  }
+
+  function renderAccountSettingsModal() {
+    const root = document.getElementById('store-modal-root');
+    const c = state.customer;
+    if (!root || !c) return;
+    const am = state.acctModal;
+    const ccOpts = ['+62', '+60', '+65', '+966', '+1'];
+    const curCc = c.kode_negara || '+62';
+
+    root.innerHTML = `
+      <div class="w-full max-w-lg store-surface rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="i10-grad text-white p-4 flex items-center justify-between border-b-2 i10-gold-border">
+          <div class="flex items-center gap-2.5 min-w-0">
+            ${am.avatarPreview
+              ? `<img src="${escapeHtml(am.avatarPreview)}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border-2 i10-gold-border shrink-0" />`
+              : `<div class="w-10 h-10 rounded-full bg-white/15 border-2 i10-gold-border flex items-center justify-center font-black text-sm shrink-0" style="color:var(--store-accent)">${escapeHtml(getInitials(c.nama))}</div>`}
+            <div class="min-w-0">
+              <div class="text-sm font-black truncate">${escapeHtml(c.nama)}</div>
+              <div class="text-[10px] opacity-85 truncate">${escapeHtml(c.email)} &bull; ${escapeHtml(curCc + ' ' + (c.no_telp || ''))}</div>
+            </div>
+          </div>
+          <button type="button" onclick="window.I10Store.closeModal()" class="w-8 h-8 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0"><i class="fas fa-times"></i></button>
+        </div>
+
+        <div class="p-4 sm:p-5 overflow-y-auto space-y-4">
+          ${am.error ? `<div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">${escapeHtml(am.error)}</div>` : ''}
+
+          <!-- 1. UBAH FOTO & PROFIL -->
+          <form onsubmit="window.I10Store.submitUpdateProfile(event)" class="rounded-2xl p-4 bg-black/[0.02] border border-black/10 space-y-3">
+            <div class="text-xs font-black i10-text-secondary"><i class="fas fa-user-pen i10-text-primary mr-1.5"></i>1. Ubah Foto &amp; Profil</div>
+            <div class="flex items-center gap-3">
+              <div class="w-14 h-14 rounded-full overflow-hidden border-2 i10-gold-border shrink-0 flex items-center justify-center i10-grad font-black text-base" style="color:var(--store-accent)">
+                ${am.avatarPreview ? `<img src="${escapeHtml(am.avatarPreview)}" alt="Preview" class="w-full h-full object-cover" />` : escapeHtml(getInitials(c.nama))}
+              </div>
+              <div class="min-w-0 flex-1 space-y-1">
+                <input type="file" id="acct-avatar-file" accept="image/*" onchange="window.I10Store.onSelectAvatarFile(this)" class="w-full text-[11px] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-black file:bg-[#800000] file:text-[#FFD700] cursor-pointer" />
+                <div class="text-[10px] store-text-muted">${am.avatarBase64 ? `Siap diunggah (256x256 JPEG, ${am.avatarSizeKb} KB &lt; 70 KB)` : 'Auto-kompres 256x256 JPEG (&lt; 70 KB).'}</div>
+              </div>
+            </div>
+            <input type="text" id="acct-nama" required value="${escapeHtml(c.nama)}" placeholder="Nama Lengkap *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-slate-900" />
+            <div class="flex gap-2">
+              <select id="acct-cc" class="w-24 px-2 py-2 rounded-xl bg-white border border-gray-200 text-xs font-black text-slate-900">
+                ${ccOpts.map((cc) => `<option value="${cc}" ${curCc === cc ? 'selected' : ''}>${cc}</option>`).join('')}
+              </select>
+              <input type="tel" id="acct-phone" required value="${escapeHtml(c.no_telp || '')}" placeholder="No. Telephone (tanpa 0) *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-slate-900" />
+            </div>
+            <input type="password" id="acct-prof-pin" required inputmode="numeric" maxlength="6" placeholder="Konfirmasi PIN / Password saat ini *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+            <button type="submit" ${am.savingProfile ? 'disabled' : ''} class="w-full py-2.5 rounded-xl store-btn-primary text-xs font-black shadow-xs cursor-pointer">
+              <i class="fas ${am.savingProfile ? 'fa-spinner fa-spin' : 'fa-save'} mr-1"></i>${am.savingProfile ? 'Menyimpan Profil...' : 'Simpan Foto & Profil'}
+            </button>
+          </form>
+
+          <!-- 2. GANTI EMAIL (OTP 30 DETIK) -->
+          <div class="rounded-2xl p-4 bg-black/[0.02] border border-black/10 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-black i10-text-secondary"><i class="fas fa-envelope-circle-check i10-text-primary mr-1.5"></i>2. Ganti Email (OTP 30 Detik)</div>
+              ${am.otpSent ? `<span id="acct-otp-timer" class="px-2 py-0.5 rounded-full text-[10px] font-black ${am.otpRemaining > 0 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-700'}">${am.otpRemaining > 0 ? ('00:' + String(am.otpRemaining).padStart(2, '0')) : 'Kedaluwarsa'}</span>` : ''}
+            </div>
+            <form onsubmit="window.I10Store.requestEmailOtp(event)" class="space-y-2">
+              <input type="email" id="acct-new-email" required value="${escapeHtml(am.otpEmail)}" placeholder="Email Baru *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-slate-900" />
+              <div class="flex gap-2">
+                <input type="password" id="acct-email-pin" required inputmode="numeric" maxlength="6" placeholder="PIN saat ini *" class="flex-1 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+                <button type="submit" ${am.sendingOtp ? 'disabled' : ''} class="px-4 py-2 rounded-xl store-btn-secondary text-xs font-black cursor-pointer shrink-0">
+                  ${am.sendingOtp ? 'Mengirim...' : 'Kirim Kode OTP'}
+                </button>
+              </div>
+            </form>
+            ${am.otpSent ? `
+              <form onsubmit="window.I10Store.verifyEmailOtp(event)" class="pt-2 border-t border-black/10 space-y-2.5">
+                <div class="text-[11px] font-bold store-text-muted">Masukkan 6 digit kode OTP dari <strong>${escapeHtml(am.otpEmail)}</strong>:</div>
+                <div class="grid grid-cols-6 gap-1.5">
+                  ${[0, 1, 2, 3, 4, 5].map((i) => `<input type="text" id="acct-otp-${i}" inputmode="numeric" maxlength="1" value="${escapeHtml(am.otpDigits[i] || '')}" oninput="window.I10Store.onOtpBoxInput(${i}, this)" onkeydown="window.I10Store.onOtpBoxKey(${i}, event)" onpaste="window.I10Store.onOtpBoxPaste(event)" class="h-11 text-center rounded-xl bg-white border-2 border-gray-300 focus:border-[#800000] text-base font-mono font-black text-slate-900 focus:outline-none" />`).join('')}
+                </div>
+                <button type="submit" ${am.verifyingOtp || am.otpRemaining <= 0 ? 'disabled' : ''} class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 text-white text-xs font-black cursor-pointer">
+                  <i class="fas ${am.verifyingOtp ? 'fa-spinner fa-spin' : 'fa-check-double'} mr-1"></i>${am.verifyingOtp ? 'Memverifikasi OTP...' : 'Verifikasi & Ganti Email'}
+                </button>
+              </form>
+            ` : ''}
+          </div>
+
+          <!-- 3. GANTI PASSWORD / PIN -->
+          <form onsubmit="window.I10Store.submitChangePin(event)" class="rounded-2xl p-4 bg-black/[0.02] border border-black/10 space-y-2.5">
+            <div class="text-xs font-black i10-text-secondary"><i class="fas fa-key i10-text-primary mr-1.5"></i>3. Ganti Password / PIN (6 Digit)</div>
+            <input type="password" id="acct-old-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="PIN Lama (6 digit) *" class="w-full px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+            <div class="grid grid-cols-2 gap-2">
+              <input type="password" id="acct-new-pin" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="PIN Baru (6 digit) *" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+              <input type="password" id="acct-new-pin2" required inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="Konfirmasi PIN Baru *" class="px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-mono font-bold text-slate-900" />
+            </div>
+            <button type="submit" ${am.savingPin ? 'disabled' : ''} class="w-full py-2.5 rounded-xl store-btn-secondary text-xs font-black cursor-pointer">
+              <i class="fas ${am.savingPin ? 'fa-spinner fa-spin' : 'fa-shield-halved'} mr-1"></i>${am.savingPin ? 'Memperbarui PIN...' : 'Simpan PIN Baru'}
+            </button>
+          </form>
+
+          <!-- 4. KELUAR (LOGOUT) -->
+          <button type="button" onclick="window.I10Store.logoutCustomer()" class="w-full py-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-black cursor-pointer">
+            <i class="fas fa-right-from-bracket mr-1.5"></i>Keluar (Logout) dari Akun
+          </button>
+        </div>
+      </div>`;
+  }
+
+  async function onSelectAvatarFile(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    try {
+      const comp = await compressAvatar256(file);
+      state.acctModal.avatarPreview = comp.dataUrl;
+      state.acctModal.avatarBase64 = comp.dataUrl;
+      state.acctModal.avatarSizeKb = comp.sizeKb;
+      state.acctModal.error = '';
+      renderAccountSettingsModal();
+    } catch (e) {
+      showToast(e.message || 'Gagal memproses foto profil.', 'error');
+    }
+  }
+
+  async function submitUpdateProfile(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.customer) return;
+    const g = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    state.acctModal.savingProfile = true; state.acctModal.error = ''; renderAccountSettingsModal();
+    try {
+      const res = await apiPost({
+        action: 'updateCustomerProfile',
+        id_pelanggan: state.customer.id_pelanggan,
+        current_pin: g('acct-prof-pin'),
+        nama: g('acct-nama'),
+        kode_negara: g('acct-cc') || '+62',
+        no_telp: g('acct-phone'),
+        foto_base64: state.acctModal.avatarBase64 || ''
+      });
+      state.customer = res.customer;
+      lsSet(LS.CUSTOMER, res.customer);
+      syncProfileFromCustomer(res.customer);
+      updateHeaderAuthSlot();
+      state.acctModal.savingProfile = false;
+      state.acctModal.avatarBase64 = '';
+      state.acctModal.avatarPreview = res.customer.foto_url || '';
+      showToast('Foto & profil berhasil diperbarui!', 'success');
+      renderAccountSettingsModal();
+    } catch (e) {
+      state.acctModal.savingProfile = false;
+      state.acctModal.error = e.message || 'Gagal memperbarui profil.';
+      renderAccountSettingsModal();
+    }
+  }
+
+  async function requestEmailOtp(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.customer) return;
+    const newEmail = String(((document.getElementById('acct-new-email') || {}).value) || '').trim();
+    const pin = String(((document.getElementById('acct-email-pin') || {}).value) || '').trim();
+    state.acctModal.sendingOtp = true; state.acctModal.error = ''; state.acctModal.otpEmail = newEmail;
+    renderAccountSettingsModal();
+    try {
+      const res = await apiPost({
+        action: 'requestEmailChangeOtp',
+        id_pelanggan: state.customer.id_pelanggan,
+        current_pin: pin,
+        new_email: newEmail
+      });
+      clearAccountOtpTimer();
+      state.acctModal.sendingOtp = false;
+      state.acctModal.otpSent = true;
+      state.acctModal.otpEmail = res.new_email || newEmail;
+      state.acctModal.otpDigits = ['', '', '', '', '', ''];
+      state.acctModal.otpRemaining = Number(res.ttl_seconds) || 30;
+      showToast(`Kode OTP terkirim ke ${state.acctModal.otpEmail} (berlaku 30 detik).`, 'success');
+      renderAccountSettingsModal();
+      const firstBox = document.getElementById('acct-otp-0');
+      if (firstBox) firstBox.focus();
+
+      state.acctModal.otpTimer = setInterval(() => {
+        state.acctModal.otpRemaining = Math.max(0, state.acctModal.otpRemaining - 1);
+        const tEl = document.getElementById('acct-otp-timer');
+        if (tEl) {
+          tEl.textContent = state.acctModal.otpRemaining > 0
+            ? ('00:' + String(state.acctModal.otpRemaining).padStart(2, '0'))
+            : 'Kedaluwarsa';
+        }
+        if (state.acctModal.otpRemaining <= 0) {
+          clearAccountOtpTimer();
+          renderAccountSettingsModal();
+        }
+      }, 1000);
+    } catch (e) {
+      state.acctModal.sendingOtp = false;
+      state.acctModal.error = e.message || 'Gagal mengirim OTP email.';
+      renderAccountSettingsModal();
+    }
+  }
+
+  function onOtpBoxInput(idx, el) {
+    const val = String(el.value || '').replace(/[^\d]/g, '').slice(-1);
+    el.value = val;
+    state.acctModal.otpDigits[idx] = val;
+    if (val && idx < 5) {
+      const next = document.getElementById('acct-otp-' + (idx + 1));
+      if (next) next.focus();
+    }
+  }
+
+  function onOtpBoxKey(idx, ev) {
+    if (ev.key === 'Backspace' && !ev.target.value && idx > 0) {
+      const prev = document.getElementById('acct-otp-' + (idx - 1));
+      if (prev) prev.focus();
+    }
+  }
+
+  function onOtpBoxPaste(ev) {
+    const text = (ev.clipboardData || global.clipboardData || { getData: () => '' }).getData('text');
+    const digits = String(text || '').replace(/[^\d]/g, '').slice(0, 6);
+    if (!digits) return;
+    ev.preventDefault();
+    for (let i = 0; i < 6; i++) {
+      state.acctModal.otpDigits[i] = digits[i] || '';
+      const box = document.getElementById('acct-otp-' + i);
+      if (box) box.value = state.acctModal.otpDigits[i];
+    }
+    const last = document.getElementById('acct-otp-' + Math.min(5, digits.length - 1));
+    if (last) last.focus();
+  }
+
+  async function verifyEmailOtp(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.customer) return;
+    const otp = state.acctModal.otpDigits.join('');
+    if (!/^\d{6}$/.test(otp)) { state.acctModal.error = 'Lengkapi 6 kotak kode OTP terlebih dahulu.'; renderAccountSettingsModal(); return; }
+    state.acctModal.verifyingOtp = true; state.acctModal.error = ''; renderAccountSettingsModal();
+    try {
+      const res = await apiPost({
+        action: 'verifyEmailChangeOtp',
+        id_pelanggan: state.customer.id_pelanggan,
+        otp
+      });
+      clearAccountOtpTimer();
+      state.customer = res.customer;
+      lsSet(LS.CUSTOMER, res.customer);
+      syncProfileFromCustomer(res.customer);
+      updateHeaderAuthSlot();
+      state.acctModal.verifyingOtp = false;
+      state.acctModal.otpSent = false;
+      state.acctModal.otpEmail = '';
+      state.acctModal.otpDigits = ['', '', '', '', '', ''];
+      showToast('Email akun berhasil diperbarui & terverifikasi!', 'success');
+      renderAccountSettingsModal();
+    } catch (e) {
+      state.acctModal.verifyingOtp = false;
+      state.acctModal.error = e.message || 'Verifikasi OTP gagal.';
+      renderAccountSettingsModal();
+    }
+  }
+
+  async function submitChangePin(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!state.customer) return;
+    const g = (id) => String(((document.getElementById(id) || {}).value) || '').trim();
+    const oldPin = g('acct-old-pin');
+    const newPin = g('acct-new-pin');
+    const newPin2 = g('acct-new-pin2');
+    if (!/^\d{6}$/.test(newPin)) { state.acctModal.error = 'PIN baru wajib 6 digit angka.'; renderAccountSettingsModal(); return; }
+    if (newPin !== newPin2) { state.acctModal.error = 'Konfirmasi PIN baru tidak cocok.'; renderAccountSettingsModal(); return; }
+    state.acctModal.savingPin = true; state.acctModal.error = ''; renderAccountSettingsModal();
+    try {
+      await apiPost({
+        action: 'changeCustomerPassword',
+        id_pelanggan: state.customer.id_pelanggan,
+        current_pin: oldPin,
+        new_pin: newPin
+      });
+      state.acctModal.savingPin = false;
+      showToast('Password / PIN berhasil diperbarui!', 'success');
+      renderAccountSettingsModal();
+    } catch (e) {
+      state.acctModal.savingPin = false;
+      state.acctModal.error = e.message || 'Gagal mengganti PIN.';
+      renderAccountSettingsModal();
+    }
+  }
+
+  function logoutCustomer() {
+    clearAccountOtpTimer();
+    state.customer = null;
+    state.pendingCheckoutAfterAuth = false;
+    try { localStorage.removeItem(LS.CUSTOMER); } catch (e) {}
+    updateHeaderAuthSlot();
+    closeModal();
+    showToast('Anda telah keluar dari akun.', 'info');
   }
 
   async function submitProductReview(ev) {
@@ -1440,6 +1997,7 @@
 
   function closeModal() {
     clearInterval(state.countdownTimer);
+    clearAccountOtpTimer();
     const root = document.getElementById('store-modal-root');
     if (root) { root.innerHTML = ''; root.classList.add('hidden'); }
   }
@@ -1825,9 +2383,14 @@
               </div>
             </div>
 
-            <button type="button" ${liveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addDetailToCart()" class="w-full py-3 rounded-xl i10-bg-primary hover:opacity-95 text-[#FFD700] text-xs sm:text-sm font-black border border-[#FFD700] shadow cursor-pointer disabled:bg-gray-200 disabled:text-gray-400 disabled:border-gray-200">
-              <i class="fas fa-cart-plus mr-1.5"></i>${liveStok > 0 ? `+ Masukkan Keranjang (${escapeHtml(rp((Number(curVar.harga_jual || prod.harga_mulai) || 0) * state.detail.qty))})` : 'Stok Sedang Habis'}
-            </button>
+            <div class="grid grid-cols-2 gap-2.5">
+              <button type="button" ${liveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.addDetailToCart()" class="py-3 px-2 rounded-xl border-2 text-xs sm:text-sm font-black shadow-2xs cursor-pointer transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed" style="border-color:var(--store-primary);color:var(--store-primary);background:var(--store-surface)">
+                <i class="fas fa-cart-plus mr-1"></i>+ Keranjang
+              </button>
+              <button type="button" ${liveStok <= 0 ? 'disabled' : ''} onclick="window.I10Store.checkoutFromDetail()" class="py-3 px-2 rounded-xl store-btn-primary hover:opacity-95 text-xs sm:text-sm font-black border i10-gold-border shadow cursor-pointer transition-all active:scale-95 disabled:bg-gray-200 disabled:text-gray-400 disabled:border-gray-200">
+                <i class="fas fa-bag-shopping mr-1"></i>${liveStok > 0 ? `Checkout (${escapeHtml(rp((Number(curVar.harga_jual || prod.harga_mulai) || 0) * state.detail.qty))})` : 'Stok Habis'}
+              </button>
+            </div>
           </div>
         </section>
 
@@ -2131,9 +2694,12 @@
     state.cart = lsGet(LS.CART, []);
     state.myOrders = lsGet(LS.ORDERS, []);
     state.profile = Object.assign(state.profile, lsGet(LS.PROFILE, {}));
+    state.customer = lsGet(LS.CUSTOMER, null);
+    if (state.customer) syncProfileFromCustomer(state.customer);
     state.chatCategory = lsGet(LS.CHAT_CAT, 'F&B');
     updateCartBadges();
     updateActiveOrdersBadges();
+    updateHeaderAuthSlot();
     syncHeaderHeightVar();
     const hdr = document.getElementById('store-sticky-header');
     if (hdr && typeof ResizeObserver === 'function') {
@@ -2191,6 +2757,22 @@
     setDetailNote: (v) => { state.detail.note = v; },
     toggleDetailDesc: () => { state.detail.descExpanded = !state.detail.descExpanded; renderMain(); },
     addDetailToCart,
+    checkoutFromDetail,
+    openAuthModal,
+    switchAuthTab: (t) => { state.authModal.tab = t; state.authModal.error = ''; renderAuthModal(); },
+    continueGuestCheckout: () => { state.pendingCheckoutAfterAuth = false; closeModal(); openCartModal(); },
+    submitCustomerLogin,
+    submitCustomerRegister,
+    openAccountSettingsModal,
+    onSelectAvatarFile,
+    submitUpdateProfile,
+    requestEmailOtp,
+    onOtpBoxInput,
+    onOtpBoxKey,
+    onOtpBoxPaste,
+    verifyEmailOtp,
+    submitChangePin,
+    logoutCustomer,
     setReviewRating: (r) => { state.detail.reviewRating = Math.max(1, Math.min(5, Number(r) || 5)); renderMain(); },
     setReviewField: (k, v) => { state.detail[k] = v; },
     submitProductReview,
